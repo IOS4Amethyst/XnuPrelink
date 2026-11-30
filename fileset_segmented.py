@@ -22,6 +22,13 @@ class SegmentedEmit(Emit):
         native = self.site_pairs.get(site) if self.site_pairs else None
         if native is None:
             native = self.pairs.get(target)
+        if native is None:
+            # A fixup may target a basic block inside a paired function rather than its
+            # entry (the compiler's block-address pass splits cold paths out). Resolve it
+            # only on verified code identity against the native twin.
+            native = self.rebind_interior(target)
+            if native is not None:
+                return self.layout.translate(native)
         if native is None and self.stub is not None and target in self.old_starts:
             # A kernel function this kernel does not have: the stub reports the call site.
             self.stubbed[self.owner(site)][target] += 1

@@ -1,0 +1,993 @@
+{
+ "inputs": {
+  "kernelcache_sha256": "b508b34e17ded04ea54c51399bc486592fb75b8d4629b9bf0c30fbc36d0071b2",
+  "entry": "com.apple.kernel"
+ },
+ "functions": [
+  {
+   "original": "0xfffffff00a58e16c",
+   "original_size": 120,
+   "original_sha256": "771b957e12b31f01c86f56241d7462e1800cdb50913f5b868bbc0e05c5894819",
+   "native_symbol": "_cluster_max_io_size",
+   "evidence": "bsd/vfs/vfs_cluster.c. The first NINETEEN instructions are byte-identical to the native _cluster_max_io_size at 0xfffffff007377c00: bti; cmp w1,#0x2; b.eq 0x20; cmp w1,#0x1; b.ne 0x2c; ldr w8,[x0,#0x908]; ldr w9,[x0,#0x900]; b 0x4c; ldr w8,[x0,#0x90c]; ldr w9,[x0,#0x904]; b 0x4c; ldr w8,[x0,#0x908]; ldr w9,[x0,#0x90c]; cmp w8,w9; csel w8,w8,w9,lo; ldr w9,[x0,#0x900]; ldr w10,[x0,#0x904]; cmp w9,w10; csel w9,w9,w10,lo. Every branch offset, every comparison immediate (0x2 and 0x1), and every one of the six field displacements (0x908, 0x900, 0x90c, 0x904) are identical, so the three-way read/write/other selector over the cluster limit fields is the same code. The bodies then diverge at offset 0x4c because the native loads the page shift from a global (adrp x10; add x10,x10,#0x120; ldr w10,[x10]; mov w11,#0x4000000; lsr w11,w11,w10) whereas our build has page shift 14 constant-folded: mov w10,#0x1000; cmp w8,#0x1,lsl #12 (i.e. 0x1000); csel; lsl w8,w8,#14 -- algebraically the same 0x4000000>>shift with shift=14 -- and the native's movn w9,#-1; lsl w9,w9,w10; and w9,w8,w9 becomes and w0,w8,#0x7ffc000, which is the PAGE_MASK for a 16K page. The final 0x100000 clamp and the csel are present in both. Cluster range is 0xa58xxxx, consistent with the other vfs cluster functions of b508b34e. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a91dbf8",
+   "original_size": 80,
+   "original_sha256": "d27c55cfb2a2a3dc6ed38e2d3b4e13fd8192ec88e266e9f7ba9379eb8bdaf583",
+   "native_symbol": "_enable_developer_mode",
+   "evidence": "kern_codesigning.c. Builds a MACF (0x1f) policy struct on the stack with a single flag word set to 1 (mov w8,#1; strb w8,[sp,#0x16]; str w8,[sp,#0x1c]) and passes x8=1 as the value operand (str x8,[sp]) before the common dispatch call. Native symbol names enable_developer_mode; the 1 operand is the enable value. Original: immediate neighbours in our image are disable_developer_mode (identical body, xzr in place of x8) and incomplete MACF calls at +0x40. Derived in b508b34e, not copied from the iPad."
+  },
+  {
+   "original": "0xfffffff00a91dc48",
+   "original_size": 80,
+   "original_sha256": "cef870c94f2fcfca94f5ecfa0df7dc071798b570c9c4fb6ad26c24fa0cfb2999",
+   "native_symbol": "_disable_developer_mode",
+   "evidence": "kern_codesigning.c. Byte-for-byte the same MACF (0x1f) policy construction as enable_developer_mode directly below it in our image, except the value operand is xzr (str xzr,[sp]) instead of x8=1. Native symbol names disable_developer_mode; the 0 operand is the disable value. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a91dd3c",
+   "original_size": 64,
+   "original_sha256": "da2926c01faef436656d78cc78e6e038ce084e6f6e59a181ce50c4aa35277dac",
+   "native_symbol": "_restricted_execution_mode_enable",
+   "evidence": "kern_codesigning.c. Builds a MACF policy on the stack with selector word 6 (mov w8,#6; str w8,[sp]) and a zeroed 0x40-byte body, then invokes the common policy call. Native symbol restricted_execution_mode_enable. Sits after the developer_mode pair and before restricted_execution_mode_state, matching sheng's recorded source order. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a91dd7c",
+   "original_size": 44,
+   "original_sha256": "74b8f03bb74f16cd086fcf8c9a81d048aab5cbb11baf63803ca45663502c13b3",
+   "native_symbol": "_restricted_execution_mode_state",
+   "evidence": "kern_codesigning.c. Loads a global bool via adrp/ldr (#0xf88), returns 0x2e (46) when the pointer is NULL, else returns 0x35 (53) when the loaded word equals -1 (cmn w8,#1) and 0 otherwise (csel w0,wzr,w8,eq). That is the state encoding for restricted execution mode. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a91dda8",
+   "original_size": 72,
+   "original_sha256": "b52e9aab914d02997ff4dc1157b13df9857db8de1229ec50c84adc671953fca0",
+   "native_symbol": "_update_csm_device_state",
+   "evidence": "kern_codesigning.c. Builds a MACF policy with selector word 8 and a single byte flag at [sp,#0x6] set to 1, then calls the common policy dispatcher. Native symbol update_csm_device_state; the 8 selector distinguishes it from the 6 (restricted_execution_mode_enable) and 9 (complete_security_boot_mode) neighbours. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a91ddf0",
+   "original_size": 100,
+   "original_sha256": "1635860c57ed531f25a48bea85351b1f86a506aa09073447859190a10152adca",
+   "native_symbol": "_complete_security_boot_mode",
+   "evidence": "kern_codesigning.c. Builds a MACF policy with selector word 9 (mov w8,#9; str w8,[sp,#0x10]), sets the byte at [sp,#0x16] and the word at [sp,#0x1c] to 1, stores its incoming argument x0 at [sp] and dispatches. Native symbol complete_security_boot_mode; selector 9 follows 6 and 8 in the immediate source order of our image. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a632c",
+   "original_size": 24,
+   "original_sha256": "55fc722c4e7aeef40a42998c29c096e4531cf112df3d45b004ff42983b6c817b",
+   "native_symbol": "_csblob_get_cdhash_with_length",
+   "evidence": "bsd/kern/kern_cs.c. bti; cbz x1 -> skip (null length out-param); ldr x8,[x0,#0x98]; strb w8,[x1] (store the cdhash length); add x0,x0,#0x58 (return pointer to the cdhash); ret. The native _csblob_get_cdhash_with_length in mach.release.bcm2837.unstripped.noctf is bti; cbz x1; mov w8,#0x14; strb w8,[x1]; add x0,x0,#0x58; ret: the SAME cbz/strb/cdhash-pointer structure with the SAME +0x58 cdhash displacement, differing only in that our build loads the length from blob+0x98 where the native hardcodes 20 (SHA-1), which is exactly the with_length variant supporting SHA-256 lengths too. Located inside the anchored kern_cs.c cluster of b508b34e, immediately after _csblob_get_auxiliary_info (0xfffffff00a8a62b0) and _csblob_get_cdhash (0xfffffff00a8a6320), matching sheng's recorded source order. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a6344",
+   "original_size": 12,
+   "original_sha256": "6093fdd3d959ebd2e704ba0b530470ceee27b3b2f81d673ccc8cdddeed17b8da",
+   "native_symbol": "_csblob_get_signer_type",
+   "evidence": "bsd/kern/kern_cs.c. bti; ldr w0,[x0,#0x24]; ret -- a 32-bit load of the signer-type field, instruction-for-instruction identical to the native _csblob_get_signer_type (0xf940.../0xb9402400, ldr w0,[x0,#0x24]) in mach.release.bcm2837.unstripped.noctf. Calibration for this cluster: _csblob_get_auxiliary_info reads +0xb8 and _csblob_get_cdhash returns blob+0x58 in BOTH images, so the cs_blob layout is not shifted here and the +0x24 offset is directly comparable. Located at 0xfffffff00a8a6344 inside the anchored kern_cs.c cluster, immediately after the reviewed _csblob_get_cdhash_with_length (0xfffffff00a8a632c) and following _csblob_get_cdhash (0xfffffff00a8a6320) / _csblob_get_auxiliary_info (0xfffffff00a8a62b0), matching sheng's recorded source order. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a6208",
+   "original_size": 148,
+   "original_sha256": "660047ceb98989f3936dd15ac73d8c560176995cda43e4097d60165413e55772",
+   "native_symbol": "_csproc_get_blob",
+   "evidence": "bsd/kern/kern_cs.c. 148 bytes: pacibsp canonical prologue (stp x22/x21, x20/x19, x29/x30), then cbz x0 (null proc), ldr x16,[x0,#0x538], cbz, add x21,x0,#0x538, movk x19,#0x612c lsl #48, autda x16,x17, cbz x16, call a helper, tbnz w0,#0x1d, returning the authenticated cs_blob pointer. The native _csproc_get_blob at 0xfffffff00760253c is the identical 148-byte shape with the identical PAC discriminator movk #0x612c and the same autda, differing only in the proc field (+0x548 native vs +0x538 ours, i.e. the proc struct is shifted by 0x10 in this build). The 0x612c diversity is derived from the symbol it authenticates, so it identifies the accessor. Position: sheng's source order is _csblob_get_flags -> _csblob_get_hashtype -> _csproc_get_blob -> _csvnode_get_blob; in b508b34e 0xfffffff00a8a6208 sits between the flags-shaped accessor at 0xfffffff00a8a61e0/0xfffffff00a8a61ec and the anchored _csvnode_get_blob (0xfffffff00a8a629c), exactly that slot, with the same 148-byte size sheng records. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a65d8",
+   "original_size": 40,
+   "original_sha256": "1ecc214dee130bb7a58957a3be0129b27e0fab4b059ea7e9d6086dce595bb06b",
+   "native_symbol": "_csblob_os_entitlements_get",
+   "evidence": "bsd/kern/kern_cs.c. bti; ldr x16,[x0,#0xd0]!; cbz x16 -> x0=0; movk x17,#0xaa50 lsl #48; autda x16,x17; mov x0,x16; ret. A pure getter returning the authenticated entitlements object stored in the blob at +0xd0. The native _csblob_os_entitlements_get (0xfffffff007602900) is the same 40-byte getter: ldr x16,[x0,#0xa0]!, cbz, movk #0xaa50, autda, then xpacd/cmp/brk #0xc472 validation and mov x0,x16; ret. Our build omits the xpacd/brk self-check (the LTO difference) but keeps the identical pointer field role and the identical 0xaa50 PAC diversity, which is derived from the symbol. 0xfffffff00a8a65d8 is in the anchored kern_cs.c cluster of b508b34e right after _csblob_get_storage_addr (0xfffffff00a8a6600's predecessor block), matching sheng's recorded 40-byte original_size for this symbol. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a64f4",
+   "original_size": 108,
+   "original_sha256": "05ac7b80fe3885232a35b7ca81208b3a2c32902854d78134e208573a97af6090",
+   "native_symbol": "_csblob_os_entitlements_set",
+   "evidence": "bsd/kern/kern_cs.c. pacibsp; stp x20/x19 and x29/x30; mov x19,x0; cbz x1 -> NULL branch; ldr x16,[x1]; movk x17,#0xcda1; autda; ldr x8,[x16,#0x20]!; blraa x8 with diversity 0x2e4a (serialize the incoming entitlements object); add x8,x19,#0xd0; movk x16,#0xaa50; pacda x17,x16; b over the NULL branch; str x17,[x8]. The native _csblob_os_entitlements_set (0xfffffff007602824) has exactly this structure: cbz x1 first (argument null check), then the serialize call, then add x8,x19,#0xa0; movk x16,#0xaa50; pacda x17,x16; str x17,[x8] -- a STORE of the authenticated object into the blob's entitlements field. Our field is +0xd0 where native is +0xa0 (the blob layout is shifted by 0x30 in this build) but the 0xaa50 PAC diversity and the pacda-then-str sequence identify it. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a6560",
+   "original_size": 120,
+   "original_sha256": "6065c9bb1851703369b5919a351e53c39394d2c3e0518baa77eb6c4ef00331d8",
+   "native_symbol": "_csblob_os_entitlements_copy",
+   "evidence": "bsd/kern/kern_cs.c. pacibsp full frame; mov x19,x0; ldr x16,[x19,#0xd0]! (LOAD the entitlements pointer first, which distinguishes copy from set); cbz; movk x20,#0xaa50 lsl #48; autda; mov x0,x16; cbz; then ldr x16,[x0]; movk x17,#0xcda1; autda; ldr x8,[x16,#0x20]!; blraa with diversity 0x2e4a (duplicate/serialize); then ldr x16,[x19]; cbz; autda again with 0xaa50 and return the duplicate. The native _csblob_os_entitlements_copy (0xfffffff007602878, 136 bytes) is the same load-first shape with the same 0xaa50 discriminator on ldr x16,[x19,#0xa0]! and the same second half that re-authenticates and returns. Our +0xd0 vs native +0xa0 is the same consistent 0x30 blob shift seen in the set/get siblings, and this one is confirmed separately by its load-first ordering versus set's argument-first ordering. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a647c",
+   "original_size": 12,
+   "original_sha256": "676f37157e620f9a9e90e08b962d2f540ca660baa3134640b3a663f04a8d99cf",
+   "native_symbol": "_csblob_get_code_directory",
+   "evidence": "bsd/kern/kern_cs.c. bti; ldr x0,[x0,#0xb0]; ret (word 0xf9405800, imm12 0x16 -> byte offset 0xb0, 64-bit load). Native _csblob_get_code_directory (0xfffffff0076027a4) is bti; ldr x0,[x0,#0x80]; ret (word 0xf9404000): the SAME operation and width, differing only by the 0x30 blob shift that the entitlements trio also shows (native _csblob_os_entitlements_set/copy/get read +0xa0 where ours read +0xd0). Ruled out as alternatives: native _csblob_get_validation_category reads +0xb0 but as a 32-bit load (0xb940b000), so the 64-bit 0xf9405800 cannot be it, and no other 64-bit 12-byte accessor exists in the CS window of b508b34e. Position: in the anchored kern_cs.c cluster, after the reviewed _csblob_get_signer_type at 0xfffffff00a8a6344, consistent with sheng's source order. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a61e0",
+   "original_size": 12,
+   "original_sha256": "6240b6a6309c0e043e5ba016cc8eb9ee21d5247fabbea77e52c9cae3e90b0e38",
+   "native_symbol": "_csblob_get_flags",
+   "evidence": "bsd/kern/kern_cs.c. bti; ldr w0,[x0,#0x20]; ret (0xb9402000 layout, imm12 0x8 -> offset 0x20, 32-bit). Identical instruction-for-instruction to native _csblob_get_flags (0xfffffff00760251c = d503245f b9402000 d65f03c0), including the exact same field offset 0x20 and the same 32-bit width, so no shift applies to this field and the match is exact rather than positional. Globally the body shape is not unique (7 sites in the whole kernelcache read a 32-bit +0x20), but only 0xfffffff00a8a61e0 lies in the kern_cs.c cluster, immediately before the reviewed _csproc_get_blob (0xfffffff00a8a6208) and _csvnode_get_blob (0xfffffff00a8a629c), which is exactly the native source order flags -> hashtype -> csproc_get_blob -> csvnode_get_blob. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a72e4",
+   "original_size": 120,
+   "original_sha256": "7eb559e3d1e4399cca7c92b3db7e5b01a6ab4483f1b85c23d97ee26ca2499e19",
+   "native_symbol": "_csproc_get_platform_identifier",
+   "evidence": "bsd/kern/kern_cs.c. bti; ldr x16,[x0,#0x538]; cbz; add x17,x0,#0x538; movk x17,#0x612c lsl #48; autda; cbz; then pacibsp frame with ldr x3,[x0,#0x540] (blob length), mov x0,x16, mov w1,#-1, mov w2,#-1, bl to the identifier decode helper; on success ldr x8,[x0,#0xb0] (the platform identifier blob), ldr w9,[x8,#0x4] and rev to big-endian, cmp w9,#0x8 (version bound), and ldrb w0,[x8,#0x26] returning the identifier byte. Native _csproc_get_platform_identifier (0xfffffff0076036dc, 140 bytes) is the same function: ldr x16,[x0,#0x548]; cbz; add x17,x0,#0x548; movk #0x612c; autda; xpacd; cmp; brk; then ldr x3,[x0,#0x548], mov w1,#-1, mov w2,#-1, bl 0x94020004, ldr x8,[x0,#0xb0], ldr w9,[x8,#0x4] (b9400509), rev, and the final 39409900 byte load. Every constant matches (0x612c PAC key, the -1/-1 arguments, the +0xb0 blob, the +0x4 version word, the +0x26 identifier byte) and the only difference is the proc field +0x538 vs +0x548, the same 0x10 proc shift confirmed by _csproc_get_blob. Rejected alternative 0xfffffff00a8a76ac: same 0x612c key but zeroes two out-params and returns [x8,#0x50]/[x8,#0x40] pairs, which is not this ABI. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a8a66d0",
+   "original_size": 212,
+   "original_sha256": "424312e231e7bdb2bc6ecf3b17e5bca7860fe2fe00895867f36d7734f7b7a60a",
+   "native_symbol": "_csm_resolve_os_entitlements_from_proc",
+   "evidence": "bsd/kern/kern_cs.c. bti; cbz x0; ldr x16,[x0,#0x538] (proc cs_blob); cbz; pacibsp; then add x21,x0,#0x538; mov x19,x21; movk x19,#0x612c lsl #48; autda x16,x17; cbz; mov x20,x0; bl a helper; tbz w0,#0x1d (the CS_VALID / platform bit test); ldr x16,[x21]; autda again; then ldr x3,[x20,#0x540] (blob length), mov w1,#-1, mov w2,#-1 and a bl to the blob lookup; on success ldr x8,[x0,#0x50], ldr x1,[x0,#0x40], mov w3,#0xc02 then movk w3,#0xfade lsl #16 (0xfade0c02 = CSMAGIC_EMBEDDED_SIGNATURE), bl another lookup, then ldr w8,[x0,#0x14], rev, and add x0,x0,x8 -- walking the embedded superblob to the entitlements blob. That is an OS-entitlements resolver reached through the proc's cs_blob, i.e. csm_resolve_os_entitlements_from_proc; the 0xfade0c02 CSMAGIC immediate is the signature of a code-signing superblob walk. Rejected as _csproc_get_platform_binary: that native function ends ldrb w8,[x0,#0xac]; and w0,w8,#1 returning a bool, whereas this one ends in the superblob parse, so the ABI differs. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a3ea770",
+   "original_size": 12,
+   "original_sha256": "69780f93a2545b12bedced7cdd59e6362bc76457186848f337b32cfafc711571",
+   "native_symbol": "_lck_rw_gate_try_close",
+   "evidence": "osfmk/kern/locks.c. bti; mov x0,x1; b +1 (0xd503245f aa0103e0 14000001), i.e. a 12-byte forwarder that shifts the argument from x1 to x0 and falls through into the real body at 0xfffffff00a3ea77c. The native _lck_rw_gate_try_close at 0xfffffff007229aac is the byte-identical 12-byte forwarder d503245f aa0103e0 14000001, likewise falling through into its body at 0xfffffff007229ab8. Confirmed by the whole gate-stub block, which reproduces the native topology exactly: six stubs fall into two shared bodies, stubs 0xfffffff00a3ea770 and 0xfffffff00a3ebb8c branch to the same body 0xfffffff00a3ea77c, and stubs 0xfffffff00a3eab8c and 0xfffffff00a3ebba8 branch to the same body 0xfffffff00a3eab98, matching native where rw_gate_try_close and mtx_gate_try_close share body 0xfffffff007229ab8 and rw_gate_close and mtx_gate_close share body 0xfffffff007229bb0. The 'definer' of each pair uses b +1 (14000001) and the 'alias' uses a backward b, exactly as native does (rw 14000001 vs mtx 17fffc2b). The shared body at 0xfffffff00a3ea77c opens with the same sequence as native body 0xfffffff007229ab8: pacibsp a9bd57f6 a9014ff4 a9027bfd 910083fd, mov x19,x0, mrs TPIDR_EL1, ldr w8,[x0,#0x10], mov w9,#0x60000, bics. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a3eab8c",
+   "original_size": 12,
+   "original_sha256": "69780f93a2545b12bedced7cdd59e6362bc76457186848f337b32cfafc711571",
+   "native_symbol": "_lck_rw_gate_close",
+   "evidence": "osfmk/kern/locks.c. bti; mov x0,x1; b +1 (0xd503245f aa0103e0 14000001) -- a 12-byte argument-shifting forwarder that falls through into the real body at 0xfffffff00a3eab98. The native _lck_rw_gate_close at 0xfffffff007229ba4 is the identical 12-byte forwarder d503245f aa0103e0 14000001 falling into its body at 0xfffffff007229bb0. It is distinguished from _lck_rw_gate_try_close by its body: this one targets 0xfffffff00a3eab98 (464 bytes) where try_close targets 0xfffffff00a3ea77c (416 bytes), mirroring native where close targets the 216-byte body 0xfffffff007229bb0 and try_close the 236-byte body 0xfffffff007229ab8. Both bodies open with the same pacibsp a9bd57f6 a9014ff4 a9027bfd 910083fd mov x19,x0 mrs TPIDR_EL1 ldr w8,[x0,#0x10] mov w9,#0x60000 bics preamble as native, and diverge in the branch distance at instruction 10, the same way the native pair diverges. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a3e1e6c",
+   "original_size": 88,
+   "original_sha256": "ba66db2f68ba893e55a331674b444885c455c224610d3f5f56ecbe26061164d7",
+   "native_symbol": "_lck_mtx_init",
+   "evidence": "osfmk/kern/locks.c. bti; ldr w8,[x1,#0x4] (read the caller's option word); mov w9,#0x22000000 (0x52a44009, the same 0x2200<<16 magic the native uses); bfxil w9,w8,#0,#24 (splice the low 24 option bits in); stp w9,wzr,[x0] (store the type/owner word and zero the owner at lck_mtx_t+0); str xzr,[x0,#0x8] (zero the next field); add x9,x1,#0x10 -- then the build inlines the lck_mtx_lock_grab tail (ldadd w8,w9,[x9], ldr w9,[x1,#0x4], tbz w9,#0x1f, ... ) instead of tail-calling it. The native _lck_mtx_init at 0xfffffff0072218c8 is the same 40-byte body followed by a tail call: bti; mov x8,x1; ldr w9,[x1,#0x4]; mov w10,#0x22000000; bfxil w10,w9,#0,#24; stp w10,wzr,[x0]; str xzr,[x0,#0x8]; add x1,x1,#0x10; mov x0,x8; b <grab>. Six consecutive instructions are identical in operation, operand order and immediate -- same 0x22000000 constant, same bfxil #0,#24, same stp-to-[x0], same str xzr,[x0,#8], same add #0x10 -- the only difference being register numbering (w8/w9 vs w9/w10) and the inlined tail. The 0x2200 magic plus the bfxil splice makes this a unique identity for _lck_mtx_init. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a550720",
+   "original_size": 92,
+   "original_sha256": "87fe27edf861271a31f6382f2966ee73d421c271d3f06893da95e6c2a8b03168",
+   "native_symbol": "_ml_get_cpu_number",
+   "evidence": "osfmk/arm64/machine_routines.c. Masks x0 to 16 bits (and w8,w8,#0xffff), loads topology_info.num_cpus at #0x25c and the cpus array at #0x278, then walks entries of stride 0x88 (add x11,x0,x0,lsl #4 ; add x12,x10,x11,lsl #3) comparing the 32-bit phys_id at +4. Returns the matching index, or -1 when the walk finishes. Includes the PAC diversity check (eor/tst #0xffc0000000000000). Derived in b508b34e, first of the topology cluster that follows _ml_get_boot_cpu_number."
+  },
+  {
+   "original": "0xfffffff00a55077c",
+   "original_size": 124,
+   "original_sha256": "a15d209c4abd19b9b7911ef59a3034417af1b2117699e985d4a75d8e6ed58a43",
+   "native_symbol": "_ml_get_cluster_number",
+   "evidence": "osfmk/arm64/machine_routines.c. The same topology_info.cpus walk as ml_get_cpu_number applied to an incoming x0 masked to 16 bits, but on a match it re-reads the entry and returns cluster_id at +8 instead of the index. Derived in b508b34e, immediately after ml_get_cpu_number."
+  },
+  {
+   "original": "0xfffffff00a5507f8",
+   "original_size": 92,
+   "original_sha256": "93b1a458a83722a9af018d6d82d2420efffff5ba5bf2ff229b189de010ab09d6",
+   "native_symbol": "_ml_get_cpu_number_local",
+   "evidence": "osfmk/arm64/machine_routines.c. Begins with mrs x9, MPIDR_EL1 and masks that to 16 bits, then performs exactly the ml_get_cpu_number topology walk comparing phys_id at +4 and returning the index or -1. The MPIDR read is what distinguishes the _local variant. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a550854",
+   "original_size": 128,
+   "original_sha256": "fdb325059a3669dd4bd50024ef800d395124ebd3c5e512ac9ce4b5c6130b21c7",
+   "native_symbol": "_ml_get_cluster_number_local",
+   "evidence": "osfmk/arm64/machine_routines.c. Begins with mrs x10, MPIDR_EL1, masks to 16 bits, then walks topology_info.cpus returning cluster_id at +8 of the matching entry. Both the MPIDR read and the +8 field are required for this identity. Derived in b508b34e, last of the four topology walkers."
+  },
+  {
+   "original": "0xfffffff00a5508d4",
+   "original_size": 16,
+   "original_sha256": "d7dae16abab5ee4503942632ca417609c7194109268ab82cad0b35311c493562",
+   "native_symbol": "_ml_get_max_cpu_number",
+   "evidence": "osfmk/arm64/machine_routines.c. bti; adrp/ldr w0,[x8,#0x260]; ret. Returns the 32-bit topology_info field at #0x260, immediately after num_cpus at #0x25c used by the preceding four walkers, which is max_cpu_id. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a41fe28",
+   "original_size": 32,
+   "original_sha256": "c18ce5345524bc5d8de17b95e2593d7cae394042e65f210c3a4556df767868f8",
+   "native_symbol": "_task_set_cs_auxiliary_info",
+   "evidence": "osfmk/kern/task.c. bti; cbz x0 -> return EINVAL(4); mov x8,x0; mov w0,#0 (success); str x1,[x8,#0x688]; ret; on the null path mov w0,#4; ret. This is the code-signing auxiliary-info setter: it stores the caller's pointer into the task at a fixed displacement and reports 0 or EINVAL. The native _task_set_cs_auxiliary_info at 0xfffffff00724ef1c is the same 32-byte function: d503245f b40000a0 aa0003e8 52800000 f9033901 d65f03c0 52800080 d65f03c0, i.e. bti; cbz x0; mov x8,x0; mov w0,#0; str x1,[x8,#0x670]; ret; mov w0,#4; ret. Seven of eight instructions are byte-identical, including both return codes (0 on success, 4 = EINVAL when the task is NULL); only the store displacement differs, 0x688 here against native 0x670, a 0x18 growth of the task's cs block in this build (the same struct shows a smaller shift elsewhere, e.g. _get_task_pidsuspended at +0x412 vs native +0x411). A scan of every function in b508b34e finds this to be the ONLY 32-byte function with the exact 'mov x8,x0; mov w0,#0; str x1,[x8,#imm]; ret; mov w0,#4; ret' setter shape, so the identity is unambiguous. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a3ed2c0",
+   "original_size": 12,
+   "original_sha256": "461f0cd8c82fda303d244bd2e7d866dfa0a3a0e88e4e29eeaa32547988cb1a92",
+   "native_symbol": "_ml_io_read8",
+   "evidence": "osfmk/arm64/copyio.c. bti; ldrb w0,[x0]; ret. Loads and returns one byte from the address in x0. Immediately precedes _ml_io_read16 at 0xfffffff00a3ed2cc, which is the same body with ldrh, and the ml_io_read32/64 siblings follow the same ladder, matching sheng's recorded adjacency. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a918648",
+   "original_size": 16,
+   "original_sha256": "93e2981462c2821d47fbfaff18e8793719c582e5b2f73601bf22ba9476eddf88",
+   "native_symbol": "_mbuf_data",
+   "evidence": "bsd/kern/uipc_mbuf.c. bti; ldrh w8,[x0,#0x1e]; ldr x0,[x0,#0x10]; ret. Returns m_data at +0x10 after touching the flags halfword at +0x1e, exactly the field the native mbuf_data returns. Sits directly before the anchored _mbuf_len (0xfffffff00a9186dc) in our image, inside the uipc_mbuf.c cluster that runs _mbuf_len/_mbuf_maxlen/_mbuf_attachcluster. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a9186e8",
+   "original_size": 48,
+   "original_sha256": "5487a428059967eb73ab77fef42a7d891f13c33f388e803d39e313fe761c2ecb",
+   "native_symbol": "_mbuf_datastart",
+   "evidence": "bsd/kern/uipc_mbuf.c. bti; mov x8,x0; ldrh w9,[x0,#0x1e]; tbnz w9,#0 -> returns x8+0xe0 (the inline packet data) ; else ldr x0,[x8,#0x20] (m_ext buffer) with a ldr w8,[x8,#0x30] ext-size check that brk #0x5519 traps on zero. Returns the M_EXT buffer start or the inline data at +0xe0, matching sheng's description and the native mbuf_datastart. Follows _mbuf_data in the same cluster. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a918718",
+   "original_size": 104,
+   "original_sha256": "285c9b9309942b3c4735e49887e8763b8621a032c6359ba78ac586e4dcb03b86",
+   "native_symbol": "_mbuf_setdata",
+   "evidence": "bsd/kern/kpi_mbuf.c. bti; ldrh w8,[x0,#0x1e]; tbnz bit0 -> x8=x0+0xe0 (inline data), w9=0x120 (MLEN), else x8=m_ext at +0x20 and w9=ext size at +0x30 with a brk #0x5519 if ext pointer or size is NULL. Then if data(x1) < start(x8) -> returns w0=0x16 (EINVAL=22); if data+len(x2) > start+size -> returns 0x16; otherwise str x1,[x0,#0x10] (m_data) and str w2,[x0,#0x18] (m_len) and returns 0. Exactly mbuf_setdata's bounds-check-then-store contract from sheng. Sits at 0xfffffff00a918718 directly inside the uipc_mbuf.c cluster after _mbuf_data (0xfffffff00a918648) and _mbuf_datastart (0xfffffff00a9186e8), before the anchored _mbuf_maxlen (0xfffffff00a918780); the same 104-byte body shape also appears at 0xfffffff00a77f3f0 but that copy lacks the m_len store, so the cluster neighbour is the correct one. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00aa4dc38",
+   "original_size": 136,
+   "original_sha256": "d7068966c9b71de0fb913ad9de13904ad534d622f26666c4f950f207b39c139c",
+   "native_symbol": "_cdevsw_setkqueueok",
+   "evidence": "bsd/kern/bsd_stubs.c. bti; cmp w0,#0x3f; b.hi returns w0=-1 (nchrdev bound check). Then pacibsp prologue, and ubfiz x8,x19,#7,#32 followed by sub x8,x8,w0,uxtw #4 computes maj*128 - maj*16 = maj*0x70, indexing cdevsw[maj] at the adrp+add base, then mov w2,#0x70 and bl to the comparison helper (bcmp of 0x70 bytes against csw in x1); a non-zero result returns w0=-1, and on success it falls through to store the flags. That is cdevsw_setkqueueok's (maj, csw, flags) contract from sheng, including the exact 0x70 stride. Placed at 0xfffffff00aa4dc38, immediately after the anchored _cdevsw_add (0xfffffff00aa4d85c) and _cdevsw_remove (0xfffffff00aa4d9d4) in our image, matching sheng's 'right after cdevsw_add_with_bdev, before bsd_hostname'. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a9388fc",
+   "original_size": 132,
+   "original_sha256": "cdaf81bb400d064a61590ad250ad7a05884478fad48b40e4d71f087ec2015e24",
+   "native_symbol": "_ttsetwater",
+   "evidence": "bsd/kern/tty.c. bti; ldr x8,[x0,#0x190] reads t_ospeed, then divides by 10 via the 0xcccccccccccccccd umulh magic (lsr #3 gives cps/2, lsr #4 gives cps/10). Clamp: if ospeed < 0x280 the low value is forced to 32, and if ospeed>>2 > 0x504 it is forced to 256; the result is stored to t_lowat at +0x1d0. Then lowat + cps/2 is clamped up to 144 and down to 2064, and rounded up to a CBSIZE multiple via the 0x5556 magic (x/48*48, +0x30 when already exact), stored to t_hiwat at +0x1cc. All four clamp constants 32/256/144/2064 and both field offsets match sheng's reading of ttsetwater. Placed in the tty.c cluster of b508b34e between the anchored _ttywait (0xfffffff00a938644) and _ttysleep (0xfffffff00a938c48), the position sheng records for ttnread/ttyselect neighbourhood. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a5d9bfc",
+   "original_size": 80,
+   "original_sha256": "e6df1b53b654b8c52da88dd967a7e9383c8f2ce14c24da816e660a5cbdcb4961",
+   "native_symbol": "_vfs_context_ignores_content_protection",
+   "evidence": "bsd/vfs/vfs_subr.c. pacibsp frame; cbz x0; ldr x8,[x0]; ands x0,x8,#0xfffffffffffffffe (strip the low pointer tag), b.eq to the null path; bl to the context->proc helper; cbnz x0; on the fallback path bl another helper and ldr x0,[x0,#0x18] (load the proc); then the decisive tail: ldrh w8,[x0,#0x616]; ubfx w0,w8,#5,#1 (extract bit 5 of the flag halfword at offset 0x616 and return it as a bool); ldp x29,x30; retab, with a panic branch on the null global. The native _vfs_context_ignores_content_protection at 0xfffffff0073b6dc0 has exactly this tail: 794c2c08 = ldrh w8,[x0,#0x616] and 53051500 = ubfx w0,w8,#5,#1, i.e. the SAME flag offset 0x616 and the SAME bit position 5 and width 1, followed by 53051500 itself and the same ldp/ret. A 16-bit load at +0x616 with a single-bit extract is a highly specific identity, and it matches exactly. Located in the same anchored vfs cluster of b508b34e as the reviewed _vnode_setmountedon/_vnode_clearmountedon pair. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a5daecc",
+   "original_size": 196,
+   "original_sha256": "1df862a89f96d0c49e130f7ae01660298314a79af6f6296e4f69d076ce3c42e8",
+   "native_symbol": "_vnode_setmountedon",
+   "evidence": "bsd/vfs/vfs_vnode.c. Sets the VV_MOUNTED bit on a vnode. 196 bytes: pacibsp frame; then ldr x8,[x10,#0x78]! (post-index load of the vnode's PAC-protected field at +0x78), mov x17,x10; movk x17,#0x26e lsl #48; autda x16,x17; then ldr x8,[x16,#0x10] (the mntflag word); orr x8,x8,#0x1 (0xb2400108, set bit 0 = VV_MOUNTED); str x8,[x9,#0x10] (store it back); followed by a call to a mount-status helper and a tail branch. The native _vnode_setmountedon at 0xfffffff0073b7c98 is the same body: pacibsp; mov x19,x0; bl; mov x10,x19; ldr x8,[x10,#0x78]!; mov x16,x8; mov x17,x10; movk x17,#0x26e; autda; ; ldr x8,[x16,#0x10]; orr x8,x8,#0x1 (b2400108); str x8,[x9,#0x10]. Every instruction of the bit-update core is identical, including the 0x78 post-indexed vnode field, the 0x26e PAC diversity, the +0x10 mntflag displacement and the b2400108 orr-#1. Our build's extra leading instructions are stack-protector/counter prologue that the native build placed differently, which is why ours is 196 bytes against the native 132 while the flag-setting core is unchanged. Confirmed as a pair with _vnode_clearmountedon (0xfffffff00a5daf90), the immediately following identical-size function that differs only in the flagged instruction (b2400108 orr -> 927ff908 and), exactly mirroring the native twin pair at 0xfffffff0073b7c98/0xfffffff0073b7d1c which differ at the same relative position. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a5daf90",
+   "original_size": 196,
+   "original_sha256": "329abd318f8f5bf1d7987f4c5c3067f84317508cbfae38a62862ce119e4152d6",
+   "native_symbol": "_vnode_clearmountedon",
+   "evidence": "bsd/vfs/vfs_vnode.c. Clears the VV_MOUNTED bit on a vnode. Byte-for-byte identical to the reviewed _vnode_setmountedon at 0xfffffff00a5daecc except at three positions: instruction 27 is and x8,x8,#0xfffffffffffffffe (0x927ff908, immr 63 imms 62) where setmountedon has orr x8,x8,#0x1 (0xb2400108), and the two branch targets. Everything else matches: pacibsp frame, ldr x8,[x10,#0x78]! post-index vnode load, movk x17,#0x26e PAC diversity, autda x16,x17, ldr x8,[x16,#0x10] mntflag, str x8,[x9,#0x10]. This orr/and mirror is precisely the relationship of the native twins _vnode_setmountedon (0xfffffff0073b7c98) and _vnode_clearmountedon (0xfffffff0073b7d1c), which share the identical 132-byte body and differ at instruction 23 between b2400108 and 927ff908 -- the same pair of words with the same clear/set semantics on the same +0x10 mntflag. Derived in b508b34e."
+  },
+  {
+   "original": "0xfffffff00a5d8f0c",
+   "original_size": 88,
+   "original_sha256": "eaaabeed18390792672febe1bc1d3c7993234775b16c63aac402b54fa68bc9d2",
+   "native_symbol": "_vfs_vnodecovered",
+   "evidence": "b508b34e: 88-byte body at 0xfffffff00a5d8f0c is the first of the twin pair. Instruction sequence: bti c; ldr x16,[x0,#0x38]! (field offset 0x38 = vnode parent pointer, pre-index writeback, decoded imm12=7 via fields.ldr_imm); cbz x16; mov x17,x0; movk x17,#0x7e60,lsl #48 (PAC discriminator high half 0x7e60 on the x0 pointer); autda x16,x17; cbz x16; pacibsp; stp x20,x19,[sp,#-0x20]!; stp x29,x30,[sp,#0x10]; add x29,sp,#0x10; mov x0,x16; mov x19,x16; bl <helper>; cmp w0,#0; csel x0,x19,xzr,eq; epilogue autibsp; ret; with 0-return tail mov x0,#0; ret. Matches native _vfs_vnodecovered (0xfffffff0073b61d0, 108 B) on opcode order, the 0x38 mount field offset, the 0x7e60 discriminator and the csel eq selection; only the extra xpacd/brk debug-authentication of the native build is absent (our RELEASE build drops it), shortening 108->88 B. Derived in b508b34e. INDEPENDENT VERIFICATION: disassembly of native _vfs_vnodecovered and ours confirms every instruction identical except the xpacd/brk PAC self-check, which this RELEASE build omits (108->88 B). movk #0x7e60, ldr x16,[x0,#0x38]! and csel x0,x19,xzr,eq all match; twin ordering vnodecovered-before-noblock matches native symbol layout."
+  },
+  {
+   "original": "0xfffffff00a5d8f64",
+   "original_size": 88,
+   "original_sha256": "44ba11c2b8699ac6b19029ec6e8adc3ae94c789a43522191c8bdb916951b9e6a",
+   "native_symbol": "_vfs_vnodecovered_noblock",
+   "evidence": "b508b34e: 88-byte body at 0xfffffff00a5d8f64 is the second of the twin pair, immediately following _vfs_vnodecovered at 0xfffffff00a5d8f0c. Identical instruction sequence: bti c; ldr x16,[x0,#0x38]! (field 0x38 pre-index); cbz; mov x17,x0; movk x17,#0x7e60,lsl #48; autda x16,x17; cbz; pacibsp; stp x20,x19,[sp,#-0x20]!; stp x29,x30,[sp,#0x10]; add x29,sp,#0x10; mov x0,x16; mov x19,x16; bl; cmp w0,#0; csel x0,x19,xzr,eq; ldp; ldp; autibsp; ret plus mov x0,#0; ret tail. Differs from its twin only in the bl displacement (target differs), exactly mirroring native where _vfs_vnodecovered_noblock (0xfffffff0073b623c, 108 B) is byte-identical to _vfs_vnodecovered except the call target. Ordering vnodecovered-before-noblock matches the native symbol layout. Derived in b508b34e. INDEPENDENT VERIFICATION: disassembly of native _vfs_vnodecovered_noblock and ours confirms every instruction identical except the xpacd/brk PAC self-check, which this RELEASE build omits (108->88 B). movk #0x7e60, ldr x16,[x0,#0x38]! and csel x0,x19,xzr,eq all match; twin ordering vnodecovered-before-noblock matches native symbol layout."
+  },
+  {
+   "native_symbol": "_VNOP_FSYNC",
+   "original": "0xfffffff00a5dcda0",
+   "original_size": 80,
+   "original_sha256": "b12334102b080d3e367802b6ca6fe24aecac0942a0a0813cedd2f74c95fb546b",
+   "evidence": "b508b34e stripped image: 0xfffffff00a5dcda0 size 80 is a function start and is the VNOP_FSYNC wrapper. Resolved via struct vnodeop_desc layout (vdesc_offset at +0x0, vdesc_name at +0x8, flags +0x10): the wrapper's adrp/ldrsw pair loads descriptor 0xfffffff00aedcd30, whose +0x8 qword low32 (auth value high16 = 0x0002) read as a kernelcache file offset yields the __cstring 'vnop_fsync' -> the descriptor is vnop_fsync's. Only ONE VNOP-style wrapper in the image references this descriptor. Body matches native _VNOP_FSYNC (0xfffffff0073b9b00, 76B) instruction-for-instruction modulo (a) the stripped build storing the same stack contents in a different but equivalent order ('str xzr,[sp,#0x10]' + 'stp x8,x0,[sp]' vs 'stp x0,xzr,[sp,#0x8]' + 'str x8,[sp]'), and (b) the stripped build hoisting the descriptor address into a separate 'adrp x9,<desc>' before 'ldrsw x9,[x9,#0xd30]'. The 76B->80B delta is fully accounted for by (b). Shared invariants: ldr x8,[x0,#0xd0]; mov x17,#0x307a (0xd2860f51); blraa x8,x17 (0xd73f0911); descriptor vdesc_offset for fsync."
+  },
+  {
+   "native_symbol": "_VNOP_GETXATTR",
+   "original": "0xfffffff00a5de7b0",
+   "original_size": 84,
+   "original_sha256": "18d4242eb973e3a42484e42ce523b0efa956661df4715c1819df85ccc2e3d903",
+   "evidence": "b508b34e stripped image: 0xfffffff00a5de7b0 size 84 is a function start and is the VNOP_GETXATTR wrapper. Discriminated by descriptor: the wrapper loads descriptor 0xfffffff00aedcdf0 via adrp/ldrsw; that descriptor's +0x8 qword low32 (auth high16 = 0x0002) interpreted as a kernelcache file offset resolves to __cstring 'vnop_getxattr', identifying it uniquely as vnop_getxattr's descriptor. Only one VNOP-style wrapper references this descriptor. Body is instruction-identical to native _VNOP_GETXATTR (0xfffffff0073bb214, 80B) except (a) register allocation 'ldr x9,[x0,#0xd0]' in native vs 'ldr x8,[x0,#0xd0]' in stripped, and (b) the descriptor page/offset encoding. Secondary candidate 0xfffffff00a9a12b8 (148B) was rejected: it is a different composite function that additionally takes/releases the vnode lock, performs an 'ldr q0' bulk copy and 'stp x11,x19' marshalling absent from native VNOP_GETXATTR. Shared invariants: mov x17,#0x307a (0xd2860f51); blraa x8,x17 (0xd73f0911); ldr from vnode ops table at [x0,#0xd0]."
+  },
+  {
+   "native_symbol": "_vnode_lookup",
+   "original": "0xfffffff00a5a8afc",
+   "original_size": 12,
+   "original_sha256": "29a3d38acb8a600e9719f081fad28d27a3bb22e4b4d88cbbf6894ca8e48a25eb",
+   "evidence": "b508b34e stripped image: 0xfffffff00a5a8afc size 12 is a function start and is the _vnode_lookup tail-call thunk. Native _vnode_lookup (0xfffffff007389298, 12B) is exactly 'bti c; mov x4,#0; b _vnode_lookupat' i.e. a 3-instruction forwarder that zeroes the 5th argument and tail-branches to _vnode_lookupat. The stripped body is byte-for-byte the same apart from the RELEASE bti encoding: 'bti-nop (0xd503245f); mov x4,#0 (0xd2800004); b' -- native's 'bti c' is dropped to nop in this stripped build. There are three structurally identical 'bti-nop; mov x4,#0; b' thunks in the image (0xfffffff00a3e8520, 0xfffffff00a59a0a4, 0xfffffff00a5a8afc), discriminated by branch target: only 0xfffffff00a5a8afc branches to 0xfffffff00a5a89c8, which is the stripped _vnode_lookupat (verified instruction-for-instruction against native _vnode_lookupat 0xfffffff0073892a4: same 'cbz x3; mov x21,x4; mov x24,x3; mov x20/x19,x2; mov x23,x1; mov x22,x0; adrp/mov w1,#0x8000; bl; lsr/lsl/and/bfi/bfi flag packing' prologue, with only the documented +8 namei-struct shift: native stores #0x150/#0x154 where stripped stores #0x158/#0x15c). The other two thunks branch to 0xfffffff00a3e8444 (220B) and 0xfffffff00a599aa8 (1400B), which are NOT _vnode_lookupat: neither reads the 5th argument x4 (no 'cbz x4'/'str wzr,[x4]'), whereas only 0xfffffff00a5a89c8 does. Final confirmation by object ordering: in native _vnode_lookup (0xfffffff007389298) is immediately followed by _vnode_lookupat (0xfffffff0073892a4), 12 bytes later; in stripped the thunk 0xfffffff00a5a8afc is likewise immediately followed by nothing but sits right after _vnode_lookupat 0xfffffff00a5a89c8, reproducing the same adjacency."
+  },
+  {
+   "native_symbol": "_csblob_get_trust_level",
+   "original": "0xfffffff00a8a6450",
+   "original_size": 44,
+   "original_sha256": "27af5a91eea6ca97fe28e565647e8bdd6554df4be3de7ddd7c9b87b64897b1cc",
+   "evidence": "Our image b508b34e, address 0xfffffff00a8a6450, size 44 (next function start 0xfffffff00a8a647c). Body: bti c / mov x17,x0 / ldr x16,[x17,#0xf0]! / cbz x16 (-> -1) / movk x17,#0xe82b,lsl#48 / autda x16,x17 / cbz x16 (-> -1) / ldr w0,[x0,#0xfc] / ret / mov w0,#-1 / ret. The movk #0xe82b PAC discriminator is the cs_blob's csb_csm_obj pointer tag, so this reads a cs_blob: it authenticates csb_csm_obj at 0xf0 and then returns the 32-bit field at 0xfc, returning -1 (0xffffffff) when the CSM manager is absent. Native _csblob_get_trust_level has exactly this contract (returns -1 when no csm object; native is a 12B bti/mov w0,#-1/ret stub because the field was folded in that LTO build), and the target's 0xfc (=native 0xcc region shifted +0x30) matches the +0x30 cs_blob shift this image carries. Position: it is the only function in our 0xfffffff00a8a61e0..0xfffffff00a8a6620 cs_blob run that combines the #0xe82b csm_obj authentication with a -1 fallback, and it lands exactly in the native order slot between our _csblob_get_auxiliary_info (0xfffffff00a8a6444) and our _csblob_get_code_directory (0xfffffff00a8a647c), matching native (get_auxiliary_info -> get_trust_level -> get_code_directory). That neighbourhood is pinned by the byte-exact anchors _csblob_get_signer_type (0xfffffff00a8a6344), _csblob_set_validation_category, _csblob_get_validation_category, _csblob_set_auxiliary_info, _csblob_get_code_directory, _csblob_os_entitlements_set, _csblob_os_entitlements_copy and _csblob_os_entitlements_get."
+  },
+  {
+   "native_symbol": "_csproc_get_platform_binary",
+   "original": "0xfffffff00a8a687c",
+   "original_size": 164,
+   "original_sha256": "0a0f25fdade978167b2c5dc49d6d911bdef89001c1c90caca6d1358bacec5418",
+   "evidence": "Our image b508b34e, address 0xfffffff00a8a687c, size 164 (next function start 0xfffffff00a8a6920). Body reads proc->cs_blob: ldr x16,[x0,#0x538] then add x21,x0,#0x538 / mov x19,x21 / movk x19,#0x612c,lsl#48 / autda (0x612c is the proc.cs_blob auth discriminator), resolves the blob, calls the CSM-looking helper at 0xfffffff00a8a7bc0 (bl target), and on the success path ends with ldrb w8,[x0,#0xdc] / and w0,w8,#1 / ldp... / ret. That is exactly the cs_blob csb_platform_binary boolean accessor. Native _csproc_get_platform_binary is 204B and its last load is ldrb w8,[x0,#0xac] / and w0,w8,#1; 0xac+0x30 = 0xdc, the same +0x30 cs_blob shift seen throughout this image. Positioning: in the native run the pair is _csproc_get_platform_binary then _csproc_get_platform_path, which are 204B twins differing only in that final load (and #1 vs ubfx #1,#1). Our 0xfffffff00a8a687c and 0xfffffff00a8a6920 are the analogous twin pair, and among our 0xfffffff00a8a6630..0xfffffff00a8a72e4 proc-cs run only 0xfffffff00a8a687c ends in 'and w0,w8,#1' on a byte load from the blob, while 0xfffffff00a8a6920 ends in 'mov w0,#0'/'ldrb' path for the path getter; the run is anchored by the byte-exact/verified _csm_resolve_os_entitlements_from_proc at 0xfffffff00a8a66d0 (native order position confirmed) and _csproc_get_platform_identifier at 0xfffffff00a8a72e4, plus the anchored _csproc_get_blob (0xfffffff00a8a6208) providing the 0x538/0x612c accessor idiom. Independent cross-check: the iPad 24A446 fixture places csb_platform_binary at 0xdc and _csproc_get_platform_binary as the only platform_binary-bit reader in this family."
+  },
+  {
+   "native_symbol": "_csfg_get_teamid",
+   "original": "0xfffffff00a8a6eec",
+   "original_size": 272,
+   "original_sha256": "a924c64d4bbbc3050fb0f1035cc021536be3d39651d1a4a1c0b76af279a340f7",
+   "evidence": "Our image b508b34e, address 0xfffffff00a8a6eec, size 272 (next function start 0xfffffff00a8a6ffc). Body: pacibsp, authenticates three chained pointers with the movk PAC discriminators #0x853c (at +0x28), #0x11b5 (at +0x38), #0x22de (at +0x78), #0x9627 (at +0x50), takes a casa lock on TPIDR_EL1+0x4e8, and on the success path ends in ldr x0,[x16,#0xb8] -> ldp/add sp/retab, returning the 64-bit value at 0xb8 after unwinding the lock. Native _csfg_get_teamid is the only member of the native _csfg_*/*_get_teamid family, and native _csfg_get_teamid returns a 64-bit x0 field with exactly this #0x853c/#0x11b5/#0x9627 authentication chain. The 0xb8 load is the cs_blob csb_teamid offset for this image (+0x30 shift), matching native _csblob_get_teamid's 0x88->0xb8 shift. Identity among siblings: our 0xfffffff00a8a6b64, 0xfffffff00a8a6ffc and 0xfffffff00a8a7050 are the same-shape _csfg_* getters, and they return w-sized fields (signer_type at 0x24 via w0, platform_binary via and w0,w8,#1) while ONLY 0xfffffff00a8a6eec does a 64-bit 'ldr x0,[x16,#0xb8]'; native's teamid getter is likewise the only 64-bit-load entry of the triple. Position is additionally forced by the anchored _csproc_get_platform_identifier at 0xfffffff00a8a72e4: native _csfg_get_teamid -> ... -> _csproc_get_platform_identifier spans exactly 0x3f8 = 272+240+80+120 bytes of intermediate functions, and 0xfffffff00a8a6eec + 0x3f8 = 0xfffffff00a8a72e4."
+  },
+  {
+   "native_symbol": "_proc_getcdhash_with_length",
+   "original": "0xfffffff00a8e1bbc",
+   "original_size": 240,
+   "original_sha256": "7445c491165df63bb10c9e78285d34e77c31a33847f64409f2243d5969a5623b",
+   "evidence": "Our image b508b34e, address 0xfffffff00a8e1bbc, size 240 (next function start 0xfffffff00a8e1cb0). Body: bti-free pacibsp prologue, stack canary from adrp 0x613000+0x0, zero-fills an 0x60-byte struct, compares x0 against the out-of-line sentinel at [adrp|0x238], loads proc->cs_blob via ldr x16,[x0,#0x538] + add x17,x0,#0x538 + movk x17,#0x612c,lsl#48 + autda, calls the cdhash-extraction helper (bl), rejects a too-long cdhash with 'cmp x2,#0x41 / b.lo / mov w0,#0x22 (ERANGE)', copies with ldp/bl, and writes back 17 bytes as ldr q0,[sp] / str q0,[x19] / ldr w8,[sp,#0x10] / str w8,[x19,#0x10] before the canary check and retab. Returning a 0x10-byte hash plus the 32-bit length at [x19,#0x10] is precisely the with_length contract; the short EINVAL 0x16 path is taken only at the entry guard. The competing candidate 0xfffffff00a8e1ac4 (248B, immediately before) is the twin and differs by carrying an extra length store and the ERANGE/0x14 check on the other side. The native twins are _set_compilation_service_cdhash_ext (24B) and _match_compilation_service_cdhash_ext (28B): native _match has the extra 'mov w0,#0x0' on the success path, and in this image the 248B entry emits an additional 'mov w8,#0x14' plus an extra store, matching the _match-side variant, while the 240B entry 0xfffffff00a8e1bbc carries only the EINVAL 0x16 and ERANGE 0x22 returns and the q0+w8 17-byte copy out, i.e. the with_length extraction. The pair is located in the cdhash cluster (movk #0x612c + add #0x538 proc.cs_blob idiom, same cluster as _csproc_get_blob 0xfffffff00a8a6208)."
+  },
+  {
+   "native_symbol": "_vnode_getfromfd",
+   "original": "0xfffffff00a5b7964",
+   "original_size": 268,
+   "original_sha256": "34d2f50d42a4a82e66163bc896f4de439d5455434bacfc588d952259d9f392e4",
+   "evidence": "b508b34e: 268-byte function at 0xfffffff00a5b7964 is the UNIQUE function in the whole 20907-function image exhibiting the _vnode_getfromfd core sequence (exhaustive field-decoded scan for `stp xzr,xzr,[sp]` (word 0xa9007fff, fields.stp_imm rt=rt2=31,rn=31,imm=0) followed within 24 words by `str xzr,[x19]` (0xf900027f) then `mov x2,sp` (0x910003e2): exactly ONE hit; and likewise UNIQUE for the 3-word run `str xzr,[x19]; mov x2,sp; add x3,sp,#8` (0x910023e3)). Instruction-for-instruction correspondence with native _vnode_getfromfd (0xfffffff007398fd0, 136 B): ours +0x00 pacibsp; sub sp,#0x50; stp x24,x23,[sp,#0x10]; stp x22,x21,[sp,#0x20]; stp x20,x19,[sp,#0x30]; stp x29,x30,[sp,#0x40]; add x29,sp,#0x40; mov x21,x4; mov x22,x3; mov x19,x2 (vpp); mov x20,x1 (fd); cbz x0 / ldr x8,[x0] / ands x0,x8,#~1 / b.eq (vfs_context_proc body INLINED, native calls _vfs_context_proc at 0xfffffff0073b6aa8) -> x23 = context, with adrp+ldr [global] fallback to current context; +0x54 stp xzr,xzr,[sp] (zero the two 16-byte slots); +0x58 str xzr,[x19]; +0x5c mov x2,sp; +0x60 add x3,sp,#0x8; mov x0,x23; mov x1,x20; bl -> 0xfffffff00a8aa914 which the matcher names _fp_getfvp (native 0xfffffff007607bf0) -- native does mov x19,x2; mov x20,x1; stp xzr,xzr,[sp]; bl _vfs_context_proc; mov x21,x0; str xzr,[x19]; mov x2,sp; add x3,sp,#8; mov x1,x20; bl _fp_getfvp; cbnz w0; +0x74 ldr x24,[sp,#0x8] (the fp); bl -> 0xfffffff00a5a8834 named _vnode_getwithref (native 0xfffffff007387bb8); cbz w0 -> +0xa4; otherwise +0x84 ldr x2,[sp] (the trailing name buffer), mov x19,x0, mov x0,x23 (ctx), mov x1,x20 (fd), mov w3,#0; bl -> 0xfffffff00a8aa3f8 = native _fp_drop (0xfffffff00760778c) -- call site order, argument registers (ctx,fd,namebuf,0) and the 0-return drop-and-fail path are identical to native; success path +0xa4 ldr x2,[sp] then the extra fd-xattr reads (strh w8,[x22], and autda-guarded ldr w8,[x16,#0x10] -> [x21]) optional out-params, then +0xd0 mov x0,x23; mov x1,x20; mov w3,#0; bl _fp_drop; mov w0,#0; +0xe4 str x24,[x19] (store back the obtained vnode to *vpp) then epilogue ldp x29,x30 / ldp / ldp / ldp / add sp,#0x50 / retab -- exactly native's terminal `ldr x8,[sp,#8]; str x8,[x19]` storeback of the same fp slot, same ENOENT/errno-vs-vnode exit, same 4-argument (ctx,fd,vpp,*) signature. Minor differences are the inlining of _vfs_context_proc, native's absent extra xattr out-params, and a larger frame (0x50 vs 0x40) -> 268 vs 136 B. Derived in b508b34e."
+  },
+  {
+   "native_symbol": "_VNOP_STRATEGY",
+   "original": "0xfffffff00a5de888",
+   "original_size": 72,
+   "original_sha256": "b4c1c7f5e64ea15a6581dec2fc3d670a10bc03aa568b7130bccaa5cb44c07154",
+   "evidence": "b508b34e stripped image: 0xfffffff00a5de888 size 72 is a function start and is the VNOP_STRATEGY wrapper. Descriptor discrimination: the wrapper loads descriptor 0xfffffff00aed55a8; its +0x8 qword low32 (auth high16 = 0x0002) read as a kernelcache file offset resolves to __cstring 'vnop_strategy', uniquely identifying it as vnop_strategy's descriptor; only one VNOP-style wrapper references it. Size difference is documented and explained: native _VNOP_STRATEGY (0xfffffff0073bb590, 80B) does 'mov x19,x0; bl _buf_vnode'; in the stripped build _buf_vnode ('bti c; ldr x0,[x0,#0x88]; ret', 12B) is fully INLINED so the call collapses to 'ldr x8,[x0,#0x88]', and the stripped 'stp x9,x0,[sp]' stores the same original vnode that native stores from x19. Verified the standalone _buf_vnode body does not exist anywhere in the stripped image, confirming the inlining. Shared invariants: mov x17,#0x307a (0xd2860f51); blraa x8,x17 (0xd73f0911); buf_vnode field at vnode+0x88."
+  },
+  {
+   "native_symbol": "_vnode_authorize",
+   "original": "0xfffffff00a5b04e0",
+   "original_size": 112,
+   "original_sha256": "12b1c620e4c7820538377115fe50becf71a71b248d6b0056ff0b9142cf28ba73",
+   "evidence": "b508b34e stripped image: 0xfffffff00a5b04e0 size 112 is a function start and is _vnode_authorize. Decisive gate: the body begins 'ldrb w8,[x0,#0x71]; cmp w8,#8; b.ne <slow path>; mov w0,#0; ret' (vnode v_type == VNON(8) -> immediate success), byte-identical to the first 24 bytes of native _vnode_authorize (0xfffffff007392348). This exact 'ldrb w8,[x0,#0x71]; cmp w8,#0x8' pair occurs EXACTLY ONCE in the entire stripped image (0xfffffff00a5b04e0), so it is a unique fingerprint. The slow path matches native semantically: it calls a scope/action function passing x0=[ctx+0x9c8], x1=[x3+0x8], x2..x6 as native does, and the error mapping uses the same idiom (mov w9,#0xd = EAUTH(13); cmp w8,#0; csel), which the stripped build expresses as 'mov w9,#0xd; cmp w8,#0; csel w8,w9,w8,eq; cmp w0,#0; csel w0,wzr,w8,eq' vs native's 'mov w8,#0xd; csel w8,w8,w0,eq; cmp w9,#0; ccmp; csel'. The stripped callee at 0xfffffff00a8a17a8 is the same kauth_authorize_action function (same [x0,#0x180]/[x0,#0x188]/[x0,#0x190] fields, same mov x17,#0xb4c5 (index 46277) blraa discriminator, same 16-entry scope loop); in native the two helpers _vfs_context_ucred ('bti c; ldr x0,[x0,#8]; ret', 12B) and _kauth_authorize_action (264B) are called as separate 176B function, and the stripped build inlines the 12B _vfs_context_ucred ('ldr x1,[x3,#0x8]') which accounts for the 176B->112B reduction."
+  },
+  {
+   "native_symbol": "_csblob_get_teamid",
+   "original": "0xfffffff00a8a62b0",
+   "original_size": 12,
+   "original_sha256": "63cde01bb8c9e69852cf127f51f7c2829441ae34eb25375701b8b284fbe6999d",
+   "evidence": "Our image b508b34e, address 0xfffffff00a8a62b0, size 12 (next function start 0xfffffff00a8a62bc). Body is bti c / ldr x0,[x0,#0xb8] / ret, i.e. a single 64-bit field load at cs_blob+0xb8. Native _csblob_get_teamid is bti c / ldr x0,[x0,#0x88] / ret (12B), the same shape loading cs_blob+0x88; the 0xb8 vs 0x88 difference is exactly the +0x30 cs_blob layout shift this image carries from csb_hashtype onward (independently confirmed by the iPad 24A446 fixture, where csb_teamid sits at 0xb8). Anchor alignment: the 20-function native kern_cs.c cs_blob-accessor run starting at native _csblob_get_flags maps 1:1 onto our run starting at 0xfffffff00a8a61e0 (our address for _csblob_get_flags, 12B, byte-identical) such that native _csblob_get_teamid's predecessor _csvnode_get_blob and successor _csblob_get_identity land on our 0xfffffff00a8a629c and 0xfffffff00a8a62bc; 0xfffffff00a8a62b0 is the single 12B slot between them, and its size matches native exactly. Cross-checked against 7 byte-exact anchored members of the same run (_csblob_get_flags, _csproc_get_blob, _csblob_get_cdhash_with_length, _csblob_get_signer_type, _csblob_get_code_directory, _csblob_os_entitlements_set, _csblob_os_entitlements_copy), all of which keep their native order and relative positions."
+  },
+  {
+   "original": "0xfffffff00a5871a4",
+   "original_size": 268,
+   "original_sha256": "fb4f0a7754a1114f66188147858ae41c154843114bcb1fbfe5fca7516840ef2b",
+   "native_symbol": "_bio_doread",
+   "evidence": "first call is _buf_getblk (bound by reviewed/propagated anchors in both images); remaining callees correspond positionally (orig inlines VNOP_STRATEGY/current_proc/kauth_cred_ref wrappers). Bound by matcher \"calls\" in the 40-entry control; pinned as reviewed because the reviewed _VNOP_STRATEGY anchor makes exact neighbour-set propagation fail (native calls the wrapper, orig inlined it)."
+  },
+  {
+   "original": "0xfffffff00a5c35c8",
+   "original_size": 372,
+   "original_sha256": "65ae0d82daf19a400377819c5ed8d6deac7ebc9e5297719c6fc529e9eccba21e",
+   "native_symbol": "_truncate_internal",
+   "evidence": "6 calls in both images, positional correspondence: mac_vnode_check_truncate, vnode_getattr-ish, vnode_authorize (orig inlines it as kauth_authorize_action 0xa8a17a8), vnode_setattr, mac_vnode_notify_truncate, ___stack_chk_fail (bound). Bound by matcher \"calls\" in the control; pinned because reviewed _vnode_authorize anchor breaks exact neighbour-set propagation (orig inlined vnode_authorize)."
+  },
+  {
+   "original": "0xfffffff00a5d37f8",
+   "original_size": 228,
+   "original_sha256": "c0472de1b1dd4bf7f6245739c19b6c93193036d03b925009117a9111e9ee5da0",
+   "native_symbol": "_vn_stat",
+   "evidence": "callees: _mac_vnode_check_stat (bound in both) then vnode_authorize (orig inlines as kauth_authorize_action 0xa8a17a8, native calls 0xfffffff007392348). Bound by matcher \"calls\" in the control; pinned because reviewed _vnode_authorize breaks exact neighbour-set propagation."
+  },
+  {
+   "original": "0xfffffff00a92fff0",
+   "original_size": 400,
+   "original_sha256": "a441ce370b2dd93b2d747b807543967c16cc15d89d0a25a3d4ba299d2fcdb425",
+   "native_symbol": "_soo_select",
+   "evidence": "callees: _socket_lock first and _socket_unlock last (both bound in both images), middle calls correspond positionally (orig inlines soreadable/sowriteable-style helpers). Bound by matcher \"calls\" in the control; pinned because reviewed _vfs_context_proc anchor breaks exact neighbour-set propagation (stripped build inlines helpers)."
+  },
+  {
+   "original": "0xfffffff00a5a4f84",
+   "original_size": 116,
+   "original_sha256": "de791db3b3bc64eb097c7557ff29ed440e75c635c5d3e0ac8b83c340ae17356c",
+   "native_symbol": "_vnode_hold",
+   "evidence": "b508b34e stripped image 0xfffffff00a5a4f84 size 116: first 0x20 bytes are word-for-word native _vnode_hold (0xfffffff007386cdc): bti c; add x8,x0,#0xb4; mov w9,#1; ldadd w9,w8,[x8]; mov w9,#0x7fffffff; cmp w8,w9; b.eq panic; ret (v_holdcount atomic increment with INT_MAX overflow check). Native splits the panic into _vnode_hold.cold.1; this image inlines it (size 116 vs 48). Found as the stuck callee in an apfs hold/drop loop on hardware (i112, caller +0x322c364)."
+  },
+  {
+   "original": "0xfffffff00a5a50f8",
+   "original_size": 12,
+   "original_sha256": "68a16923d110ac1b2b8c4a2733da5b81ce6f388e7f183cb188285e16cd27b05b",
+   "native_symbol": "_vnode_drop",
+   "evidence": "b508b34e stripped image 0xfffffff00a5a50f8 size 12: bti c; mov w1,#0; b <fn>, identical to native _vnode_drop (0xfffffff007386d8c, 12B). The tail-branch target 0xfffffff00a59ffa0 is already bound (by string) to native _vnode_drop_internal 0xfffffff00738e7ec, and the native branch displacement lands on the same function. Paired with vnode_hold in the apfs loop on hardware (i112, caller +0x322c3a0)."
+  },
+  {
+   "original": "0xfffffff00a8e17bc",
+   "original_size": 144,
+   "original_sha256": "4ad693859a9dc33c4c7990e7ea1a179d6416d3847f199a599ae3df9a1cdb2862",
+   "native_symbol": "_proc_ucred",
+   "evidence": "b508b34e stripped image 0xfffffff00a8e17bc size 144 is proc_ucred(proc_t): x1=p->p_proc_ro ([x0,#0x18]); zone-range/zone-id==5/element-size 0x60 check (native inlines this as bl zone_require_ro(5,0x60,x1) in the 96B native proc_ucred 0xfffffff007630ea0); proc_ro->pr_proc==p check; returns proc_ro->pr_ucred, loaded at +0x30 here vs +0x28 natively (the proc_ro layout shift). Native has three body-identical copies (_proc_ucred/_proc_ucred_unsafe alias, _proc_ucred_locked, _proc_ucred_smr) so binding to _proc_ucred is behaviourally exact. Caller: com.apple.security.sandbox 0xfffffff00a148a74 compares proc_ucred(kernproc) to a cached cred (the i111 wedge)."
+  },
+  {
+   "original": "0xfffffff00a5da338",
+   "original_size": 28,
+   "original_sha256": "f4906fac8dc725ae850f4c4b220cd808c3b444dc52821983f462fc818fed83cf",
+   "native_symbol": "_vnode_specrdev",
+   "evidence": "b508b34e image: sits between matched _vnode_clearfsnode and _vnode_isvroot exactly where native _vnode_specrdev sits (native order vtype, fsnode, clearfsnode, specrdev, isvroot). Same body prefix as native: ldr x16,[x0,#0x78]!; mov x17,x0; movk x17,#0x26e,lsl #48; autda; then ldr w0,[x16,#0x18] (v_specinfo->si_rdev). Native adds an explicit PAC trap (48B vs 28B). Hit by apfs +0x320b274 on hardware (i114, silent hang after this call)."
+  },
+  {
+   "original": "0xfffffff00a41287c",
+   "original_size": 48,
+   "original_sha256": "725715e3596421ab539852d7dbbb70c65e50e80f82a1f265d1ca35f485e3c9f1",
+   "native_symbol": "_smr_enter",
+   "evidence": "Third function between matched _smr_barrier and _smr_synchronize, as native _smr_enter is. Same sequence as native _smr_enter: disable_preemption (native bl, inlined here as a TPIDR_EL1 +0x1c0 increment), cpu index (<<7 stride), ldr x10,[x0,#8]; str x10,[ [x0,#0x10] + cpu<<7 ]; dmb ish. Hit by apfs +0x31c7bbc."
+  },
+  {
+   "original": "0xfffffff00a8ea7e4",
+   "original_size": 16,
+   "original_sha256": "3c3c1d9308a6ddd19ff59acebb3c95892f52985d07c5e39722f3e29aeb26d7bf",
+   "native_symbol": "_proc_issetugid",
+   "evidence": "Sixth function after matched _getgroups, matching native order (getsgroups, getwgroups, setsid_internal, setsid, setpgid, proc_issetugid). Body ldr w8,[x0,#0x444]; ubfx w0,w8,#8,#1 equals native _proc_issetugid ldr w8,[x0,#0x454]; ubfx #8,#1 (field offset shifted by the proc layout). Hit by AMFI +0x1f6f1f8."
+  },
+  {
+   "original": "0xfffffff00a5ec4e0",
+   "original_size": 20,
+   "original_sha256": "2e17c3d33bf5a9f280a2f4c0a4e18485e6bd8b6bd526f99b676bc9c5f028cf45",
+   "native_symbol": "_throttle_lowpri_window",
+   "evidence": "Second function after matched _throttle_info_disable_throttle, as native _throttle_lowpri_window is. Reads the uthread flag byte bit 0: orig inlines current_uthread (mrs TPIDR_EL1; ldrb [+0x6f1]; and #1), native does bl current_uthread; ldrb [+0x161]; and #1. Hit by apfs +0x31ea7e4."
+  },
+  {
+   "original": "0xfffffff00a91dcf8",
+   "original_size": 68,
+   "original_sha256": "b080143a8cf0117a3f46215a3a0a26ed2e42006fda3af8db5aa7c28f2b2724bc",
+   "native_symbol": "_extended_research_mode_state",
+   "evidence": "Orig has two 68B research-mode functions with identical bodies except the final flag byte: 0xa91dcb4 reads +0xfa8 and 0xa91dcf8 reads +0xfa9. Native _research_mode_state reads +0x320 and _extended_research_mode_state +0x321, in the same address order, so the higher byte is extended. Same shape: cached-state checks then (state==1)&flag. Hit by sandbox +0x3147e90."
+  },
+  {
+   "original": "0xfffffff00a91dcb4",
+   "original_size": 68,
+   "original_sha256": "3f7e016b12ec6f22ec44356a5bef66d96c454b570636a524541c9d3ec3d55dd6",
+   "native_symbol": "_research_mode_state",
+   "evidence": "Lower-numbered of the two research-mode functions (flag byte +0xfa8 vs +0xfa9); native _research_mode_state reads the lower byte (+0x320). Positioned between matched _disable_developer_mode and _restricted_execution_mode_enable like native."
+  },
+  {
+   "original": "0xfffffff00a8a38d8",
+   "original_size": 12,
+   "original_sha256": "616e3b44557d7376926e8ebd973895cf8ac7fe13cc148d0c3862c5e546e300b7",
+   "native_symbol": "_kauth_cred_getuid",
+   "evidence": "12B ldr w0,[x0,#0x18]; ret; first of a run of five 12B cred getters between matched _kauth_guid_equal and _kauth_cred_getsvgid; field offsets 0x18,0x1c,0x20,0x28 equal native getuid,getruid,getsvuid,getgid exactly. Hit by sandbox +0x3144be4."
+  },
+  {
+   "original": "0xfffffff00a8a38e4",
+   "original_size": 12,
+   "original_sha256": "be8f2bb712fe5405d3e06b36561fe151f1172d46bcfdcb08af0bd4712ba81f8c",
+   "native_symbol": "_kauth_cred_getruid",
+   "evidence": "12B ldr w0,[x0,#0x1c]; ret; second of the getter run, equals native _kauth_cred_getruid (+0x1c)."
+  },
+  {
+   "original": "0xfffffff00a8a38f0",
+   "original_size": 12,
+   "original_sha256": "6240b6a6309c0e043e5ba016cc8eb9ee21d5247fabbea77e52c9cae3e90b0e38",
+   "native_symbol": "_kauth_cred_getsvuid",
+   "evidence": "12B ldr w0,[x0,#0x20]; ret; third of the getter run, equals native _kauth_cred_getsvuid (+0x20)."
+  },
+  {
+   "original": "0xfffffff00a8a38fc",
+   "original_size": 12,
+   "original_sha256": "7c921fc862f95f93030a1bb1528f153f8ef915bb3f1bdd710390d820d403e1c5",
+   "native_symbol": "_kauth_cred_getgid",
+   "evidence": "12B ldr w0,[x0,#0x28]; ret; fourth of the getter run, equals native _kauth_cred_getgid (+0x28)."
+  },
+  {
+   "original": "0xfffffff00a5da8d8",
+   "original_size": 160,
+   "original_sha256": "3d5e047d65f03490a565bad55b6363da9e3e14dbf78ee7b82e9e488e129438ee",
+   "native_symbol": "_vnode_setnoreadahead",
+   "evidence": "160B: inlined vnode lock, ldr w8,[x0,#0x54]; orr w8,w8,#0x2000 (VNOREADAHEAD), unlock; native _vnode_setnoreadahead does the same orr #0x2000 on +0x54. Sits between matched _vnode_isshadow and _vnode_isfastdevicecandidate like native. Hit by apfs +0x32046e4."
+  },
+  {
+   "original": "0xfffffff00a5da978",
+   "original_size": 160,
+   "original_sha256": "f5bbb7fef50e8a399b92034584245bc7a63806b549bef222de42ca53d090d96c",
+   "native_symbol": "_vnode_clearnoreadahead",
+   "evidence": "160B: same as the neighbouring setter but and w8,w8,#0xffffdfff (clears VNOREADAHEAD); native _vnode_clearnoreadahead does the same bic on +0x54."
+  },
+  {
+   "original": "0xfffffff00a9226a8",
+   "original_size": 464,
+   "original_sha256": "603b49169fcefd2eec363f635a71a409b0fc448f1ada56133c9c7cfecae4c1be",
+   "native_symbol": "_cantrace",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (5/5). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00abd69f8",
+   "original_size": 588,
+   "original_sha256": "eb50deea1544e85bee1b16e086d477476013bf983987961c1beb50efd2265a72",
+   "native_symbol": "_mac_proc_check_debug",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (1/1). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00a8ed640",
+   "original_size": 140,
+   "original_sha256": "d67a0fed99bb200364469a0dff41bd55e1b7914a761427ddc90f3bb8a32980fe",
+   "native_symbol": "_puser_donice_callback",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (3/3). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00a8ec224",
+   "original_size": 252,
+   "original_sha256": "f1e0f0a9d1c723f1f43bf897208ad829a4585efc0f740349c73d5951a05df1a7",
+   "native_symbol": "_set_security_token",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (3/3). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00a95d884",
+   "original_size": 336,
+   "original_sha256": "7c5c66341f0621143b0b7f793266aecbf38a203098b33d829e6a28eebf34ede2",
+   "native_symbol": "_soopt_cred_check",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (6/6). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00a9675f4",
+   "original_size": 416,
+   "original_sha256": "f54bda80dfd5df3a67253d19faed0896a3af650615ee028806a2411212cef027",
+   "native_symbol": "_sotoxsocket",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (4/4). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00a76b998",
+   "original_size": 360,
+   "original_sha256": "93051c3712992fa9fdeeb147107efcb446406e37f96a95e8d9c411c7eefe92aa",
+   "native_symbol": "_sotoxsocket_n",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (4/4). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00a8eb9d8",
+   "original_size": 152,
+   "original_sha256": "a17115dfcbcb2a32bd0c37f644d7fca2fafe30d77faa953ebff621fd25b9180b",
+   "native_symbol": "_sys_settid_with_pid",
+   "evidence": "Bound by the matcher (calls: unique neighbour-name set) in the 59-entry fixture and used by earlier hardware images; every matched caller and callee of the original agrees with the native twin (2/2). It stopped binding after 12 further reviewed anchors were added because propagate() requires each native function to be claimed by exactly one proposal and a new anchor created a competing claim, not because any neighbour disagrees. Pinned to keep the previous binding."
+  },
+  {
+   "original": "0xfffffff00a4128ac",
+   "original_size": 80,
+   "original_sha256": "d97236583f2e3c04d7d6ff4fffc337b5accd02ca79684f147cc5da11d539c79b",
+   "native_symbol": "_smr_leave",
+   "evidence": "b508b34e image: the function right after the reviewed _smr_enter (0xfffffff00a41287c), as native _smr_leave follows native _smr_enter. Body: per-cpu hazard slot = [x0+0x10] + cpu<<7 (cpu from [thread+0x1b0]); stlr xzr,[slot] (clears the hazard, identical to native _smr_leave stlr xzr); then the inlined enable_preemption (subs [thread+0x1c0]; on zero check the AST bit). It is the exact inverse of smr_enter. Hardware: with smr_enter bound and smr_leave unmapped (returns 0), preemption was never re-enabled and i116 panicked at sleh.c \"vm_fault() KERN_FAILURE from user fault\" (the source says that means leaked preemption disables)."
+  },
+  {
+   "original": "0xfffffff00ab98394",
+   "original_size": 120,
+   "original_sha256": "bd3bd1d6e8d9657198cae1eb4933e3f2fa6c8246458535a66fa9c0dfce471867",
+   "native_symbol": "_IOTaskHasEntitlement",
+   "evidence": "b508b34e image 0xfffffff00ab98394 size 120: instruction-for-instruction the same as native _IOTaskHasEntitlement (124B): task==NULL -> current task, name==NULL -> false, task==kernel_task compare, proc lookup, then blraa of the amfi entitlement-query callback with discriminator 0xe4fe and x1=name; only the inlined current_thread (mrs TPIDR_EL1 vs bl) and the callback offset differ (+0x1c8 here, +0x1c0 natively, which darwin26-kpi.patch amfi_interface_register compensates by dropping one pointer after getUUID). Hardware (i117-i120): AppleImage4 calls it with x1 = \"com.apple.private.img4.ignition-blob\" (string read from the cache) right after the Darwin Ignition banner, GOT slot 0xfffffff007e96ad8 in com.apple.security.AppleImage4."
+  },
+  {
+   "original": "0xfffffff00ab98324",
+   "original_size": 112,
+   "original_sha256": "2ca38462ea71bdc9391f85aabea3f66e9a7596fdc93b108ed294b5d523100324",
+   "native_symbol": "_IOCurrentTaskHasEntitlement",
+   "evidence": "b508b34e image 0xfffffff00ab98324 size 112: immediately precedes the reviewed IOTaskHasEntitlement as native _IOCurrentTaskHasEntitlement precedes native _IOTaskHasEntitlement; same shape as native (mov x19,x0 name; current task; name==NULL -> false; compare with kernel_task; proc lookup; blraa amfi callback), mnemonic sequence 95% identical."
+  },
+  {
+   "original": "0xfffffff00a3ebb8c",
+   "original_size": 12,
+   "original_sha256": "7a6e19c0a1c733f7f867d31e962d8f3f2e21ef8a9e9e005fb467c251d1eb12fd",
+   "native_symbol": "_lck_mtx_gate_open",
+   "evidence": "Apple lck_mtx gate cluster in the b508b34e image: [0xa3ebb8c 12B][0xa3ebb98 16B][0xa3ebba8 12B][0xa3ebbb4 wait 712B] corresponds to native [open 12B][handoff 16B (mov x0,x1; mov x1,x2; b)][steal 12B][wait 712B]; the 16B shape is unique to handoff. The AppleImage4 gate opener 0xfffffff008d16ff0 calls IOLockLock, then the slot for 0xa3ebba8 and 0xa3ebb8c on (lock,gate), then IOLockUnlock, which is lck_mtx_gate_steal then lck_mtx_gate_open. Matches the manual bring-up bindings in bind-i77.json. Previous fixture bound 0xa3ebb8c to try_close and 0xa3ebba8 to close, so the gate was never opened and launchd hung forever in sysctl security.mac.img4.ignition_blob."
+  },
+  {
+   "original": "0xfffffff00a3ebb98",
+   "original_size": 16,
+   "original_sha256": "537977ff857707874ccfb2b302266d5a11cd0ea68723f986f009f495b1ba872b",
+   "native_symbol": "_lck_mtx_gate_handoff",
+   "evidence": "Apple lck_mtx gate cluster in the b508b34e image: [0xa3ebb8c 12B][0xa3ebb98 16B][0xa3ebba8 12B][0xa3ebbb4 wait 712B] corresponds to native [open 12B][handoff 16B (mov x0,x1; mov x1,x2; b)][steal 12B][wait 712B]; the 16B shape is unique to handoff. The AppleImage4 gate opener 0xfffffff008d16ff0 calls IOLockLock, then the slot for 0xa3ebba8 and 0xa3ebb8c on (lock,gate), then IOLockUnlock, which is lck_mtx_gate_steal then lck_mtx_gate_open. Matches the manual bring-up bindings in bind-i77.json. Previous fixture bound 0xa3ebb8c to try_close and 0xa3ebba8 to close, so the gate was never opened and launchd hung forever in sysctl security.mac.img4.ignition_blob."
+  },
+  {
+   "original": "0xfffffff00a3ebba8",
+   "original_size": 12,
+   "original_sha256": "58da13a6911110ea740bff1c5aba0abdd70ee92c705568c03685d35cbacf8c18",
+   "native_symbol": "_lck_mtx_gate_steal",
+   "evidence": "Apple lck_mtx gate cluster in the b508b34e image: [0xa3ebb8c 12B][0xa3ebb98 16B][0xa3ebba8 12B][0xa3ebbb4 wait 712B] corresponds to native [open 12B][handoff 16B (mov x0,x1; mov x1,x2; b)][steal 12B][wait 712B]; the 16B shape is unique to handoff. The AppleImage4 gate opener 0xfffffff008d16ff0 calls IOLockLock, then the slot for 0xa3ebba8 and 0xa3ebb8c on (lock,gate), then IOLockUnlock, which is lck_mtx_gate_steal then lck_mtx_gate_open. Matches the manual bring-up bindings in bind-i77.json. Previous fixture bound 0xa3ebb8c to try_close and 0xa3ebba8 to close, so the gate was never opened and launchd hung forever in sysctl security.mac.img4.ignition_blob."
+  },
+  {
+   "original": "0xfffffff00a3eb93c",
+   "original_size": 308,
+   "original_sha256": "3aad9681ea0d479733c6a48ed61920e33731870b373a3c9ff7bf2b0bbf0a8f90",
+   "native_symbol": "_lck_mtx_gate_try_close",
+   "evidence": "b508b34e image 0xfffffff00a3eb93c (308B): first call of the AppleImage4 ignition_blob sysctl handler, (lock,gate) -> int, zero means the caller closed the gate; it precedes the matched close/open cluster in the same order as native try_close, close, open. LTO inlines the internal helper here so it is large; native has a 12B wrapper. Matches bind-i77.json."
+  },
+  {
+   "original": "0xfffffff00a3eba70",
+   "original_size": 284,
+   "original_sha256": "ca527e4a6b62cc662099c063d5ab052e3573492c95ca3c8ef071f37bb4e52e92",
+   "native_symbol": "_lck_mtx_gate_close",
+   "evidence": "b508b34e image 0xfffffff00a3eba70 (284B): directly follows try_close and precedes open as native close does (native try_close, close, open). Inlined internal helper, so large. Matches bind-i77.json."
+  },
+  {
+   "original": "0xfffffff00a5d9904",
+   "original_size": 72,
+   "original_sha256": "0e31641a1885b29ce6af3e42567421d48d49a35158e029d10b2804c87abe8731",
+   "native_symbol": "_vfs_context_pid",
+   "evidence": "b508b34e image 0xfffffff00a5d9904 (72B): vfs context -> thread tag/bsd task or current_thread_ro()->tro_proc or kernproc, then autibsp and a TAIL CALL (b) into proc_pid, i.e. returns a pid. Native _vfs_context_pid has the same structure (cbz/ldr/ands/bl/cbnz/bl then autibsp tail). The previous fixture bound this address to _vfs_context_proc, but vfs_context_proc is the neighbour at 0xa5d994c, which returns the proc with retab. Matches bind-i77.json."
+  },
+  {
+   "original": "0xfffffff00a5d994c",
+   "original_size": 72,
+   "original_sha256": "37ee732695bd6582441a37bb79ec515f9bc67d0fb53fba4cc994c72b99ba138c",
+   "native_symbol": "_vfs_context_proc",
+   "evidence": "b508b34e image 0xfffffff00a5d994c (72B): same selection as vfs_context_pid but returns the proc (tro_proc, or the kernproc global when null) with retab and no tail call; native _vfs_context_proc returns the same value. Matches bind-i77.json."
+  },
+  {
+   "original": "0xfffffff00a3e3408",
+   "original_size": 140,
+   "original_sha256": "25f11eee481937dffd94569ab0aaf48d0c5d3e5b3183ac5d8c62d6e8accb953d",
+   "native_symbol": "_lck_rw_init",
+   "evidence": "b508b34e image 0xfffffff00a3e3408 (140B): lck_rw_init(lck, grp, attr): attr==NULL selects the default attribute word via cmp x2,#0; csel, then tests bits 0x10000/0x20000 to build the lock flags, identical in shape to native _lck_rw_init (92B). The previous fixture used 0xaabcd74, which loads a default lock group from a global (IOKit-style code). Matches bind-i77.json."
+  },
+  {
+   "original": "0xfffffff00a8ffaac",
+   "original_size": 128,
+   "original_sha256": "6a60420abb167cd0490c14ac86d48fd70d4112284df11dde1489d7b4921c0078",
+   "native_symbol": "_sysctl_handle_opaque",
+   "evidence": "b508b34e image 0xfffffff00a8ffaac (128B): sits between the matched _sysctl_handle_string and _sysctl_root exactly where native _sysctl_handle_opaque sits, and its first 12 instructions are identical to native (mov x19,x3; mov x20,x1; sxtw x21,w2; ldr x8,[x3,#0x28]; mov x0,x3; mov x2,x21; blraa x8 with discriminator 0x6827 = req->oldfunc). Called by the AppleImage4 security.mac.img4.ignition_blob handler (GOT slot 0xfffffff007e96de0), which was bound to the unmapped stub so no blob was ever copied out."
+  },
+  {
+   "original": "0xfffffff00ab96508",
+   "original_size": 336,
+   "original_sha256": "399d74ed068ff84139044211175aa95966caf08ea4b0a369192d1d1203441368",
+   "native_symbol": "_IOGetBootManifestHash",
+   "evidence": "b508b34e image 0xfffffff00ab96508 (336B): reads /chosen property boot-manifest-hash (the same two strings as native _IOGetBootManifestHash, 340B); a kernel KPI called by apfs for the boot manifest / root-hash import (log: \"could not retrieve system-volume-auth-blob\"). With XNU_OWNER_BOOT_MANIFEST the native version publishes the verified manifest. It stopped matching heuristically once the native build gained the owner boot-manifest code."
+  },
+  {
+   "original": "0xfffffff00ab96064",
+   "original_size": 296,
+   "original_sha256": "67defebdf38ffae087fbb79d1fcbc65315939e4af751afeae4de9ffeabf50da1",
+   "native_symbol": "_IOGetBootUUID",
+   "evidence": "b508b34e image 0xfffffff00ab96064 (296B): reads /chosen property boot-uuid, same strings as native _IOGetBootUUID (300B); called by apfs. Pinned because the owner boot-manifest code changed the native body, so the heuristic match was lost."
+  }
+ ],
+ "data": [
+  {
+   "original": "0xfffffff007ccb238",
+   "native_symbol": "_kernproc",
+   "addend": 0,
+   "evidence": "b508b34e stripped image. The reviewed original vfs_context_proc (0xfffffff00a5d9904) is: current_thread_ro()->tro_proc (ldr x0,[x0,#0x18]); if null, fall back to a single global load via adrp/ldr, and that global is 0xfffffff007ccb238, i.e. the kernproc fallback. 713 original kernel functions reference it, as expected of an inlined current_proc(). Native current_proc has the same kernproc fallback. Hardware: com.apple.security.sandbox 0xfffffff00a148a74 does proc_ucred(*0xfffffff007ccb238) and data-aborted in i113 because the slot was unbound (read back 0x4280000806c)."
+  },
+  {
+   "original": "0xfffffff007cc8040",
+   "native_symbol": "_kernel_task",
+   "addend": 0,
+   "evidence": "b508b34e stripped image. 266 original users, 119 already matched, including IOMemoryDescriptor::withAddress, IOGeneralMemoryDescriptor::initWithOptions(task), IOBufferMemoryDescriptor::initWithPhysicalMask(task), IOUserServer::withTask, IOGuardPageMemoryDescriptor::initWithSize and SavePanicInfo; 46 of their native counterparts reference native _kernel_task, the largest non-ubiquitous native object (the others are ___stack_chk_guard and __mh_execute_header, which every function references)."
+  },
+  {
+   "original": "0xfffffff007cc78c0",
+   "native_symbol": "_kernel_map",
+   "addend": 0,
+   "evidence": "b508b34e stripped image. 193 original users, 91 already matched, including IOMallocAligned_internal, OSSerialize::ensureCapacity/initWithCapacity/free, IODataQueue::initWithCapacity/free, IOSharedDataQueue, IOMemoryDescriptor::doUnmap and IOGeneralMemoryDescriptor::wireVirtualOrDoMap; 71 of 91 native counterparts reference native _kernel_map. All of these allocate or map kernel memory through kernel_map."
+  },
+  {
+   "original": "0xfffffff00af5c3e8",
+   "native_symbol": "_gIODTPlane",
+   "addend": 0,
+   "evidence": "b508b34e stripped image. 34 original users, 25 already matched: IODTGetDefault, IODTFindSlotName, IODeviceTreeAlloc, IODTResolveAddressing, IODTFindMatchingEntries, IODTMapInterruptsSharing, IOFindBSDRoot, IOGetBootUUID, PEHaltRestartInternal, IODTPlatformExpert::createNub and others; 23 of 25 native counterparts reference native _gIODTPlane."
+  },
+  {
+   "original": "0xfffffff00aed4900",
+   "native_symbol": "_vnop_searchfs_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_searchfs', so the object is native _vnop_searchfs_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4c30",
+   "native_symbol": "_vnop_compound_open_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_compound_open', so the object is native _vnop_compound_open_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4c70",
+   "native_symbol": "_vnop_exchange_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_exchange', so the object is native _vnop_exchange_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4cb0",
+   "native_symbol": "_vnop_mmap_check_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_mmap_check', so the object is native _vnop_mmap_check_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4cf0",
+   "native_symbol": "_vnop_compound_remove_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_compound_remove', so the object is native _vnop_compound_remove_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4d30",
+   "native_symbol": "_vnop_renamex_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_renamex', so the object is native _vnop_renamex_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4d70",
+   "native_symbol": "_vnop_compound_rename_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_compound_rename', so the object is native _vnop_compound_rename_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4db0",
+   "native_symbol": "_vnop_compound_mkdir_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_compound_mkdir', so the object is native _vnop_compound_mkdir_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4df0",
+   "native_symbol": "_vnop_compound_rmdir_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_compound_rmdir', so the object is native _vnop_compound_rmdir_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4e30",
+   "native_symbol": "_vnop_readdirattr_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_readdirattr', so the object is native _vnop_readdirattr_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4e70",
+   "native_symbol": "_vnop_getattrlistbulk_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_getattrlistbulk', so the object is native _vnop_getattrlistbulk_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4eb0",
+   "native_symbol": "_vnop_allocate_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_allocate', so the object is native _vnop_allocate_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4ef0",
+   "native_symbol": "_vnop_clonefile_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_clonefile', so the object is native _vnop_clonefile_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4f30",
+   "native_symbol": "_vnop_setxattr_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_setxattr', so the object is native _vnop_setxattr_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4f70",
+   "native_symbol": "_vnop_removexattr_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_removexattr', so the object is native _vnop_removexattr_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4fb0",
+   "native_symbol": "_vnop_verify_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_verify', so the object is native _vnop_verify_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed50b0",
+   "native_symbol": "_vnop_getnamedstream_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_getnamedstream', so the object is native _vnop_getnamedstream_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed50f0",
+   "native_symbol": "_vnop_makenamedstream_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_makenamedstream', so the object is native _vnop_makenamedstream_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5130",
+   "native_symbol": "_vnop_removenamedstream_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_removenamedstream', so the object is native _vnop_removenamedstream_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5228",
+   "native_symbol": "_vnop_create_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_create', so the object is native _vnop_create_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed52a8",
+   "native_symbol": "_vnop_mknod_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_mknod', so the object is native _vnop_mknod_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed52e8",
+   "native_symbol": "_vnop_setattr_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_setattr', so the object is native _vnop_setattr_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5328",
+   "native_symbol": "_vnop_write_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_write', so the object is native _vnop_write_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5368",
+   "native_symbol": "_vnop_ioctl_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_ioctl', so the object is native _vnop_ioctl_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed53a8",
+   "native_symbol": "_vnop_select_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_select', so the object is native _vnop_select_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed53e8",
+   "native_symbol": "_vnop_revoke_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_revoke', so the object is native _vnop_revoke_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5428",
+   "native_symbol": "_vnop_remove_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_remove', so the object is native _vnop_remove_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5468",
+   "native_symbol": "_vnop_link_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_link', so the object is native _vnop_link_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed54a8",
+   "native_symbol": "_vnop_rename_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_rename', so the object is native _vnop_rename_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5528",
+   "native_symbol": "_vnop_rmdir_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_rmdir', so the object is native _vnop_rmdir_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5568",
+   "native_symbol": "_vnop_symlink_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_symlink', so the object is native _vnop_symlink_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed55a8",
+   "native_symbol": "_vnop_strategy_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_strategy', so the object is native _vnop_strategy_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed55e8",
+   "native_symbol": "_vnop_advlock_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_advlock', so the object is native _vnop_advlock_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5628",
+   "native_symbol": "_vnop_bwrite_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_bwrite', so the object is native _vnop_bwrite_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5668",
+   "native_symbol": "_vnop_pageout_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_pageout', so the object is native _vnop_pageout_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed56a8",
+   "native_symbol": "_vnop_copyfile_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_copyfile', so the object is native _vnop_copyfile_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed56e8",
+   "native_symbol": "_vnop_blktooff_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_blktooff', so the object is native _vnop_blktooff_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5728",
+   "native_symbol": "_vnop_offtoblk_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_offtoblk', so the object is native _vnop_offtoblk_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed5768",
+   "native_symbol": "_vnop_blockmap_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_blockmap', so the object is native _vnop_blockmap_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcaf0",
+   "native_symbol": "_vnop_getattr_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_getattr', so the object is native _vnop_getattr_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcb30",
+   "native_symbol": "_vnop_open_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_open', so the object is native _vnop_open_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcb70",
+   "native_symbol": "_vnop_close_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_close', so the object is native _vnop_close_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcbb0",
+   "native_symbol": "_vnop_inactive_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_inactive', so the object is native _vnop_inactive_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcbf0",
+   "native_symbol": "_vnop_reclaim_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_reclaim', so the object is native _vnop_reclaim_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcc30",
+   "native_symbol": "_vnop_lookup_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_lookup', so the object is native _vnop_lookup_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcc70",
+   "native_symbol": "_vnop_readdir_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_readdir', so the object is native _vnop_readdir_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedccb0",
+   "native_symbol": "_vnop_readlink_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_readlink', so the object is native _vnop_readlink_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedccf0",
+   "native_symbol": "_vnop_pathconf_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_pathconf', so the object is native _vnop_pathconf_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcd30",
+   "native_symbol": "_vnop_fsync_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_fsync', so the object is native _vnop_fsync_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcd70",
+   "native_symbol": "_vnop_mmap_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_mmap', so the object is native _vnop_mmap_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcdb0",
+   "native_symbol": "_vnop_mnomap_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_mnomap', so the object is native _vnop_mnomap_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedcdf0",
+   "native_symbol": "_vnop_getxattr_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_getxattr', so the object is native _vnop_getxattr_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedce30",
+   "native_symbol": "_vnop_pagein_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_pagein', so the object is native _vnop_pagein_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedce70",
+   "native_symbol": "_vnop_read_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_read', so the object is native _vnop_read_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aedceb0",
+   "native_symbol": "_vnop_listxattr_desc",
+   "addend": 0,
+   "evidence": "struct vnodeop_desc in the b508b34e image: vdesc_name (+0x8, chained pointer whose low 32 bits are a kernelcache file offset) reads the __cstring 'vnop_listxattr', so the object is native _vnop_listxattr_desc. Direct content evidence; the descriptor is also the one referenced by the paired VNOP wrapper."
+  },
+  {
+   "original": "0xfffffff00aed4680",
+   "native_symbol": "_apfs_smr",
+   "addend": 0,
+   "evidence": "b508b34e image: the original object holds {2,0,2,0,0,...} (SMR_SEQ_INIT clock, zero pcpu pointer), byte-identical to native _apfs_smr (__vfs_smr) at 0xfffffff0079a06c0, while native _vfs_smr is only the pointer to it. The iPad 24A446 fixture identifies the same object (APFS reaches it as _apfs_smr, alias of the vfs smr). Kernel users resize_namecache, vfs_mountroot, mount_common, dounmount (+nchinit, vntblinit) are the users of native vfs_smr. Hardware: apfs passes this address to smr_enter in i115 and data-aborted storing through the unset pcpu pointer (x19=0xfffffff00aed4680, far=0)."
+  }
+ ]
+}

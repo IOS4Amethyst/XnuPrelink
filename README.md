@@ -52,6 +52,12 @@ VFS, not preserve old collection data addresses.
 The comparison recognizes complete compiler-inserted PAC failure checks and
 preserves branch geometry when comparing bodies. Native code keeps those checks.
 Both emission entry points reject maps produced by outdated matching code.
+`tools/enrich_map.py` folds reviewed original-address-to-native-symbol bindings
+into a matcher payload so re-emitting from a fresh match keeps them. It resolves
+each symbol in the native kernel and fails rather than guessing when the symbol
+is missing or ambiguous. An address the matcher already paired keeps that pairing
+unless the address comes from an overrides file, which a bring-up reviewer
+resolved from disassembly.
 `emit_prelink.py --fileset-reference FILE` accepts a symbol-bearing comparison
 kernel, such as a RELEASE build with LTO. Unique code matches may supply an
 unambiguous symbol name in the actual native kernel. Reference addresses are

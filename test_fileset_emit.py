@@ -185,5 +185,76 @@ class FilesetEmitTests(unittest.TestCase):
                     emit_images(b'cache', b'native', payload, [])
 
 
+def interior_fixture(words, native_words, offset):
+    """A one-__TEXT_EXEC 'original' and 'native', each holding `words` as its only function."""
+    from fileset_emit import InteriorBlocks
+
+    class Fake:
+        pass
+
+    def build(blob):
+        head = struct.pack('<II16sQQQQIIII', 0x19, 72, b'__TEXT',
+                           0x1000, 0x100, 0, 0x100, 5, 5, 0, 0)
+        text = struct.pack('<II16sQQQQIIII', 0x19, 72, b'__TEXT_EXEC',
+                           0x1100, len(blob), 0x100, len(blob), 7, 5, 0, 0)
+        commands = head + text
+        header = struct.pack('<8I', 0xfeedfacf, 0x100000c, 2, 2, 2, len(commands), 0, 0)
+        body = bytearray(0x100 + len(blob))
+        body[:len(header) + len(commands)] = header + commands
+        body[0x100:0x100 + len(blob)] = blob
+        return Image(bytes(body))
+
+    fake = Fake()
+    fake.old = build(b''.join(struct.pack('<I', w) for w in words))
+    fake.native = build(b''.join(struct.pack('<I', w) for w in native_words))
+    fake.cache = fake.old
+    fake.pairs = {0x1100: 0x1100}
+    blocks = InteriorBlocks(fake)
+    # The fixture has no LC_FUNCTION_STARTS; supply the single function entry directly.
+    blocks.old_starts = [0x1100]
+    blocks.native_starts = [0x1100]
+    return blocks
+
+
+PACIBSP, NOP, RET = 0xd503237f, 0xd503201f, 0xd65f03c0
+
+
+class InteriorBlockTest(unittest.TestCase):
+    """An interior block is rebound only on verified code identity with the native twin."""
+
+    def test_matching_block_resolves_to_the_same_offset(self):
+        words = [PACIBSP] + [NOP] * 16 + [RET]
+        blocks = interior_fixture(words, words, 0x10)
+        self.assertEqual(blocks.resolve(0x1110), 0x1110)
+        self.assertEqual(blocks.rejected, {})
+
+    def test_divergent_block_is_rejected(self):
+        words = [PACIBSP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET]
+        other = list(words)
+        other[2] = 0xd2800020  # mov x0,#1 -- different code
+        blocks = interior_fixture(words, [PACIBSP, NOP, 0xd2800020, NOP, NOP, NOP, NOP, NOP, RET], 0)
+        self.assertIsNone(blocks.resolve(0x1104))
+        self.assertEqual(blocks.rejected['window-too-short'], 1)
+
+    def test_function_entry_is_not_an_interior_block(self):
+        words = [PACIBSP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET]
+        self.assertIsNone(interior_fixture(words, words, 0).resolve(0x1100))
+
+    def test_unpaired_enclosing_function_is_rejected(self):
+        words = [PACIBSP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET]
+        blocks = interior_fixture(words, words, 0)
+        blocks.emit.pairs = {}
+        self.assertIsNone(blocks.resolve(0x1108))
+        self.assertEqual(blocks.rejected['enclosing-unpaired'], 1)
+
+    def test_address_bearing_words_are_not_compared(self):
+        # adrp/bl differ only in what address they encode, so they must not veto a match.
+        adrp = 0x90000000
+        bl = 0x94000000
+        words = [PACIBSP, adrp, bl, NOP, NOP, NOP, NOP, NOP, RET]
+        other = [PACIBSP, adrp | 0x1000, bl | 0x200, NOP, NOP, NOP, NOP, NOP, RET]
+        self.assertEqual(interior_fixture(words, other, 0).resolve(0x1104), 0x1104)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -244,6 +244,110 @@ class ChainReader:
         return result
 
 
+# Instructions whose meaning depends on the address they encode. Two functions whose
+# code was relocated cannot agree on these, so an interior-block check treats them as
+# wildcards. Everything else must match word for word.
+def masked_word(word):
+    if word & ADRP_MASK == ADRP_VALUE or word & ADR_MASK == ADR_VALUE:
+        return None
+    if word & BRANCH_MASK == BRANCH_VALUE:
+        return None
+    if word & 0xff000010 == 0x54000000:  # b.cond: the offset is layout-dependent
+        return word & 0xff00001f
+    return word
+
+
+# How much of an interior block must agree before it is trusted, and how far we will
+# look. A block is anchored at its own address, so the window is modest.
+INTERIOR_MIN_WORDS = 6
+INTERIOR_MAX_WORDS = 16
+
+
+class InteriorBlocks:
+    """Resolve an address inside a paired function to the same offset in its native twin.
+
+    Fileset fixups sometimes target a basic block rather than a function entry (the
+    block was split out by the compiler's block-address pass). Mapping such a target
+    needs a positive code identity, never just "the same offset exists": the block
+    is verified against the native bytes at the derived address (same length prefix,
+    masked-equal words, and not crossing into the next function).
+    """
+
+    def __init__(self, emit):
+        self.emit = emit
+        self.cache, self.native = emit.cache, emit.native
+        self.old_starts = sorted(emit.old.function_starts())
+        self.native_starts = sorted(self.native.function_starts())
+        self.resolved = {}
+        self.rejected = Counter()
+
+    def old_function(self, address):
+        index = bisect_right(self.old_starts, address) - 1
+        if index < 0:
+            return None, 0
+        return self.old_starts[index], address - self.old_starts[index]
+
+    def native_extent(self, start):
+        index = bisect_right(self.native_starts, start) - 1
+        if index < 0 or self.native_starts[index] != start:
+            return None
+        end = self.native_starts[index + 1] if index + 1 < len(self.native_starts) else None
+        for segment in self.native.segments:
+            if segment['va'] <= start < segment['va'] + segment['filesize']:
+                limit = segment['va'] + segment['filesize']
+                return min(end, limit) if end else limit
+        return None
+
+    def word(self, image, address):
+        for segment in image.segments:
+            if segment['va'] <= address < segment['va'] + segment['filesize']:
+                at = segment['fileoff'] + address - segment['va']
+                if at + 4 <= len(image.data):
+                    return struct.unpack_from('<I', image.data, at)[0]
+        return None
+
+    def resolve(self, target):
+        """Return the native address for an interior block, or None if unverifiable."""
+        if target not in self.resolved:
+            self.resolved[target] = self._resolve(target)
+        return self.resolved[target]
+
+    def _resolve(self, target):
+        start, offset = self.old_function(target)
+        if start is None or start == target:
+            return None
+        paired = self.emit.pairs.get(start)
+        if paired is None:
+            self.rejected['enclosing-unpaired'] += 1
+            return None
+        candidate = paired + offset
+        end = self.native_extent(paired)
+        if end is None or candidate + 4 > end:
+            self.rejected['outside-native-function'] += 1
+            return None
+        agreed = 0
+        for index in range(INTERIOR_MAX_WORDS):
+            here, there = target + 4 * index, candidate + 4 * index
+            if there + 4 > end:
+                break
+            mine = self.word(self.emit.old, here)
+            theirs = self.word(self.native, there)
+            if mine is None or theirs is None:
+                break
+            left, right = masked_word(mine), masked_word(theirs)
+            if left is None and right is None:
+                # Both are address-bearing; they cannot be compared, only counted.
+                agreed += 1
+            elif left != right:
+                break
+            else:
+                agreed += 1
+        if agreed < INTERIOR_MIN_WORDS:
+            self.rejected['window-too-short'] += 1
+            return None
+        return candidate
+
+
 class Emit:
     def __init__(self, cache, native, pairs, closure=None):
         self.data = bytearray(cache.data)
@@ -262,6 +366,14 @@ class Emit:
         self.native_pages = {}
         self.report = Counter()
         self.missing = defaultdict(Counter)
+        self._interior = None
+
+    @property
+    def interior(self):
+        """Built lazily: it needs self.old, which exists only after __init__ finishes."""
+        if self._interior is None:
+            self._interior = InteriorBlocks(self)
+        return self._interior
 
     def in_closure(self, address):
         return self.closure is None or self.owner(address) in self.closure
@@ -283,9 +395,21 @@ class Emit:
             return target
         native = self.pairs.get(target)
         if native is None:
-            self.missing[self.owner(site)][target] += 1
-            return None
+            native = self.rebind_interior(target)
+            if native is None:
+                self.missing[self.owner(site)][target] += 1
+                return None
         return (native + self.slide) & ((1 << 64) - 1)
+
+    def rebind_interior(self, target):
+        """A fixup may target a basic block inside a paired function, not its entry.
+
+        Returns an *unslid* native address, like ``self.pairs`` values, or None.
+        """
+        found = self.interior.resolve(target)
+        if found is not None:
+            self.report['interior_blocks_rebound'] += 1
+        return found
 
     def place_kernel(self):
         """Copy the native kernel after the original file, slid above every original segment."""
